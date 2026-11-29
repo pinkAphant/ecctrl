@@ -81,7 +81,7 @@ const DEFAULT_FLIGHT_CONFIG = {
     maxRollRate: 3.2,
     maxYawRate: 1.6,
     rateP: 5.0,
-    turnCoordGain: 0.45,
+    turnCoordGain: 0.9,
     controlAuthorityTorque: 1.0,
     baseControlTorque: 0.0,
     throttleRate: 1.2,
@@ -669,14 +669,19 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         const speedSq = vx * vx + vy * vy + vz * vz
         const speed = Math.sqrt(speedSq)
 
+        const rho = Math.max(0, flightControlConfig.airDensity)
+        // Right bank (`rollRight > 0` => right wing `-X` drops, left wing `+X` rises => `bodyXAxis.dot(upAxis) > 0` => `bankSin > 0`)
         const bankSin = clamp(vehicleXAxis.current.dot(upAxis.current), -1, 1)
-        const coordYawRate = speed > 2 && referenceGravityMag.current > 1e-4
+        const coordYawWorldRate = rho > 0 && speed > 2 && referenceGravityMag.current > 1e-4
             ? -(referenceGravityMag.current / Math.max(speed, 6)) * bankSin * flightControlConfig.turnCoordGain
             : 0
+        const bodyUpX = upAxis.current.dot(vehicleXAxis.current)
+        const bodyUpY = upAxis.current.dot(vehicleYAxis.current)
+        const bodyUpZ = upAxis.current.dot(vehicleZAxis.current)
 
-        const targetWx = -pitchUpIn * flightControlConfig.maxPitchRate
-        const targetWy = yawLeftIn * flightControlConfig.maxYawRate + coordYawRate
-        const targetWz = rollRightIn * flightControlConfig.maxRollRate
+        const targetWx = -pitchUpIn * flightControlConfig.maxPitchRate + bodyUpX * coordYawWorldRate
+        const targetWy = yawLeftIn * flightControlConfig.maxYawRate + bodyUpY * coordYawWorldRate
+        const targetWz = rollRightIn * flightControlConfig.maxRollRate + bodyUpZ * coordYawWorldRate
 
         hoverThrottle.current = 0
         const vtolUp = (input.ascend ? 1 : 0) - (input.descend ? 1 : 0)
@@ -688,7 +693,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             (targetWz - bodyAngVel.current.z) * flightControlConfig.rateP,
         )
 
-        const rho = Math.max(0, flightControlConfig.airDensity)
         const pI = body.principalInertia()
         if (rho > 0 && speed > 0.05 && !body.isSleeping()) {
             const q = 0.5 * rho * speedSq
@@ -847,6 +851,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         rawBuf.length = 0
 
         let indX = 0, indY = 0, indZ = 0
+        let liftRotorCountGuess = 0
         let idx = 0
         const dx = transDemandBody.current.x
         const dy = transDemandBody.current.y
@@ -859,6 +864,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 return
             }
             const maxT = p.maxThrust || 1
+            if (p.ly > maxT * 0.5) liftRotorCountGuess++
             let base = 0
             if (hoverThrottle.current > 0 && p.ly > 0) {
                 base += hoverThrottle.current * (p.ly / maxT)
@@ -900,10 +906,26 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             if (indZ > 1e-3 && p.az < 0 && pot.negAZ > 1e-4) ffMix += indZ / pot.negAZ
             else if (indZ < -1e-3 && p.az > 0 && pot.posAZ > 1e-4) ffMix += (-indZ) / pot.posAZ
 
-            const pdMix =
-                (torqueBody.current.x * p.ax) / (pot.sumAX || 1) +
-                (torqueBody.current.z * p.az) / (pot.sumAZ || 1) +
-                (torqueBody.current.y * p.ay) / (pot.sumAY || 1)
+            const isLiftRotor = p.ly > (p.maxThrust || 1) * 0.5
+            let pdMix: number
+            if (!isFlightOr6Dof && liftRotorCountGuess <= 1) {
+                if (isLiftRotor) {
+                    // Single main overhead rotor (`liftRotorCountGuess === 1`): controls collective lift + cyclic pitch/roll,
+                    // NEVER throttling down to zero to oppose its own shaft torque when the tail rotor is shot out!
+                    pdMix =
+                        (torqueBody.current.x * p.ax) / (pot.sumAX || 1) +
+                        (torqueBody.current.z * p.az) / (pot.sumAZ || 1)
+                } else {
+                    // Dedicated anti-torque tail rotor (`ly ~ 0`): `torqueBody.y` is yaw rate error * YAW_VEL_P,
+                    // scaled cleanly onto `p.ay` without lifting-rotor pitch/roll cross-talk (`p.ax`, `p.az`) zeroing it out!
+                    pdMix = (torqueBody.current.y * Math.sign(p.ay)) * 0.25
+                }
+            } else {
+                pdMix =
+                    (torqueBody.current.x * p.ax) / (pot.sumAX || 1) +
+                    (torqueBody.current.z * p.az) / (pot.sumAZ || 1) +
+                    (torqueBody.current.y * p.ay) / (pot.sumAY || 1)
+            }
 
             const raw = base + ffMix + pdMix
             rawBuf[j++] = raw

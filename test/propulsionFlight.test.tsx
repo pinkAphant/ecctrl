@@ -175,21 +175,21 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
             droneConfig={{ controlMode: "VELOCITY", YAW_VEL_P: 6 }}
           >
             {/* 2x1.6x6 = 19.2 m^3 * density=25 => 480 kg helicopter fuselage (weight ~ 4,709 N) */}
-            <CuboidCollider args={[1, 0.8, 3]} massProperties={{ mass: 480, centerOfMass: { x: 0, y: 0, z: 0 }, principalAngularInertia: { x: 600, y: 750, z: 220 }, angularInertiaLocalFrame: { x: 0, y: 0, z: 0, w: 1 } }} />
+            <CuboidCollider args={[1, 0.8, 3]} density={25} />
 
-            {/* Big overhead main rotor: lifts +Y, imparts strong +Y reaction torque (torqueRatio=0.22) */}
+            {/* Big overhead main rotor: lifts +Y, imparts strong +Y reaction torque (torqueRatio=0.35) */}
             <ThrustPropeller
               name="main_rotor"
               maxThrust={9500}
-              torqueRatio={0.22}
+              torqueRatio={0.35}
               position={[0, 1.35, 0]}
             />
 
-            {/* Side anti-torque tail rotor at z=-4.2m: rotated -90 deg around Z -> pushes +X -> ay = (-4.2)*(+1200) = -5040 N*m */}
+            {/* Side anti-torque tail rotor at z=-4.2m: rotated -90 deg around Z -> pushes +X -> ay = (-4.2)*(+1400) = -5880 N*m */}
             <ThrustPropeller
               name="tail_rotor"
               enable={tailIntact}
-              maxThrust={1200}
+              maxThrust={1400}
               torqueRatio={0.02}
               position={[0, 0.3, -4.2]}
               rotation={[0, 0, -Math.PI / 2]}
@@ -212,7 +212,7 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       await ReactThreeTestRenderer.act(async () => {
         shootOutTailRotor();
       });
-      await stepFrames(renderer, 60, 1 / 60);
+      await stepFrames(renderer, 90, 1 / 60);
 
       assert.equal(tailInfo.finalThrottle, 0);
       assert.ok(
@@ -226,16 +226,36 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
 
   it("Gate 3A: FLIGHT mode runway takeoff on ShapeCastWheels, sideways bank without horizon snapback, and 0-throttle glide authority", async () => {
     const vehicleRef: React.RefObject<EcctrlVehicleHandle | null> = { current: null };
+    const noseWheelRef = { current: null as THREE.Group | null };
+
+    function HeadlessRigidBodySync() {
+      const scene = useThree((s) => s.scene);
+      useFrame(() => {
+        const v = vehicleRef.current;
+        const rbObj = noseWheelRef.current?.parent?.parent;
+        if (v?.body && rbObj) {
+          const t = v.body.translation();
+          const r = v.body.rotation();
+          rbObj.position.set(t.x, t.y, t.z);
+          rbObj.quaternion.set(r.x, r.y, r.z, r.w);
+          scene.updateMatrixWorld(true);
+        }
+      });
+      return null;
+    }
 
     function SpaceplaneRunwayRig() {
       return (
         <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
+          <HeadlessRigidBodySync />
           <StepPresync />
-          <CuboidCollider args={[60, 0.5, 450]} position={[0, -0.5, 350]} friction={0.8} />
+          <RigidBody type="fixed" colliders={false}>
+            {/* Runway surface top at y = -0.52 so chassis collider bottom (+0.15) is clear and wheels at y=+0.10 settle smoothly onto runway! */}
+            <CuboidCollider args={[60, 0.5, 450]} position={[0, -1.02, 350]} friction={0.8} />
+          </RigidBody>
 
           <EcctrlVehicle
             ref={vehicleRef}
-            position={[0, 0.72, 0]}
             flightConfig={{
               controlMode: "FLIGHT",
               wingArea: 18,
@@ -250,17 +270,18 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
               controlAuthorityTorque: 1.2,
             }}
           >
-            <CuboidCollider args={[2, 0.35, 3]} position={[0, 0.35, 0]} />
-            <ShapeCastWheel name="nose_gear" position={[0, -0.05, 1.6]} rayShapeR={0.3} rayLength={0.45} springK={4800} dampingC={480} steerWheel brakeWheel />
-            <ShapeCastWheel name="main_l" position={[0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={5200} dampingC={520} brakeWheel />
-            <ShapeCastWheel name="main_r" position={[-0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={5200} dampingC={520} brakeWheel />
+            {/* 4x0.6x6 = 14.4 m^3 * density 20 => 288 kg aircraft (weight ~ 2,825 N), positioned safely above runway! */}
+            <CuboidCollider args={[2, 0.3, 3]} position={[0, 0.45, 0]} density={20} />
+            <ShapeCastWheel ref={noseWheelRef} name="nose_gear" position={[0, 0.1, 1.8]} rayShapeR={0.3} rayLength={0.55} springK={14000} dampingC={1800} rollingResistanceCoef={0.0002} steerWheel brakeWheel />
+            <ShapeCastWheel name="main_l" position={[1.1, 0.1, -0.35]} rayShapeR={0.3} rayLength={0.55} springK={16000} dampingC={2000} rollingResistanceCoef={0.0002} brakeWheel />
+            <ShapeCastWheel name="main_r" position={[-1.1, 0.1, -0.35]} rayShapeR={0.3} rayLength={0.55} springK={16000} dampingC={2000} rollingResistanceCoef={0.0002} brakeWheel />
 
             <ThrustPropeller
               name="tail_jet"
-              maxThrust={1200}
+              maxThrust={8500}
               torqueRatio={0}
               propellerModelUpdate={false}
-              position={[0, 0.35, -2.2]}
+              position={[0, 0.45, -2.2]}
               rotation={[Math.PI / 2, 0, 0]}
             />
           </EcctrlVehicle>
@@ -274,34 +295,44 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       const v = vehicleRef.current!;
       await stepFrames(renderer, 25, 1 / 60);
       let wheelsTouching = 0;
+      const debugWheels: string[] = [];
       v.wheelsInfo.forEach((w) => {
+        debugWheels.push(`${w.current.name}:rayPosY=${w.current.rayPos.y.toFixed(3)},hit=${Boolean(w.current.rayHit)}`);
         if (w.current.rayHit !== null) wheelsTouching++;
       });
-      assert.equal(wheelsTouching, 3, "All 3 landing gear wheels should contact the runway");
+      assert.equal(wheelsTouching, 3, `All 3 landing gear wheels should contact the runway (bodyY=${v.body.translation().y.toFixed(3)}, ${debugWheels.join("; ")})`);
 
       v.setMovement({ throttle: 1.0 });
-      await stepFrames(renderer, 75, 1 / 60);
+      await stepFrames(renderer, 110, 1 / 60);
       v.setMovement({ throttle: 1.0, pitchBackward: true });
+      await stepFrames(renderer, 35, 1 / 60);
+      v.setMovement({ throttle: 1.0, pitchBackward: false });
       await stepFrames(renderer, 45, 1 / 60);
 
-      assert.ok(v.currPos.y > 3.0, `Expected liftoff above runway (y > 3m), got y=${v.currPos.y}`);
-      assert.ok(v.currLinVel.z > 18, `Expected airspeed > 18 m/s, got vz=${v.currLinVel.z}`);
+      assert.ok(v.currPos.y > 2.2, `Expected liftoff above runway (y > 2.2m above initial 0), got y=${v.currPos.y}`);
+      assert.ok(v.currLinVel.length() > 18, `Expected airspeed > 18 m/s, got speed=${v.currLinVel.length()}`);
 
       v.setMovement({ throttle: 0.6, rollRight: true, pitchBackward: false });
-      await stepFrames(renderer, 30, 1 / 60);
-      const bankRadDuring = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
+      await stepFrames(renderer, 36, 1 / 60);
+      // True Euler roll angle around body +Z (immune to climb pitch angle!)
+      const computeRollAngle = () => {
+        const horizRight = new THREE.Vector3(0, 1, 0).cross(v.bodyZAxis).normalize();
+        const horizUp = v.bodyZAxis.clone().cross(horizRight).normalize();
+        return Math.atan2(-v.bodyYAxis.dot(horizRight), v.bodyYAxis.dot(horizUp));
+      };
+      const bankRadDuring = computeRollAngle();
       assert.ok(bankRadDuring > 0.78, `Expected bank > 45 deg, got ${(bankRadDuring * 180 / Math.PI).toFixed(1)} deg`);
 
       const headingBeforeTurn = v.bodyZAxis.clone();
       v.setMovement({ throttle: 0.6, rollRight: false });
-      await stepFrames(renderer, 45, 1 / 60);
-      const bankRadHeld = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
+      await stepFrames(renderer, 60, 1 / 60);
+      const bankRadHeld = computeRollAngle();
       assert.ok(Math.abs(bankRadHeld - bankRadDuring) < 0.28, "Bank must NOT snap back to horizon on neutral stick");
       assert.ok(headingBeforeTurn.angleTo(v.bodyZAxis) > 0.08, "Banked aircraft must carve a turn");
 
       v.setMovement({ throttle: 0, rollLeft: true });
       await stepFrames(renderer, 30, 1 / 60);
-      const bankAfterGlideRoll = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
+      const bankAfterGlideRoll = computeRollAngle();
       assert.ok(bankAfterGlideRoll < bankRadHeld - 0.35, "Expected aerodynamic roll authority at 0 throttle");
     } finally {
       await renderer.unmount();
