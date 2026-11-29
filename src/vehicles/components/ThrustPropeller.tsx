@@ -277,9 +277,12 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
     useEffect(() => {
         vehicleValue?.regPropeller(propellerInfo)
-        syncPropellerInfo()
         return () => vehicleValue?.unregPropeller(propellerId)
-    }, [vehicleValue, propellerId, syncPropellerInfo])
+    }, [vehicleValue, propellerId])
+
+    useEffect(() => {
+        syncPropellerInfo()
+    }, [syncPropellerInfo])
 
     /**
      * Update propeller model function
