@@ -10,8 +10,10 @@ export { default as EcctrlVehicle } from "./vehicles/EcctrlVehicle";
 export type {
   CarConfigType,
   DroneConfigType,
+  DroneControlMode,
   EcctrlVehicleHandle,
   EcctrlVehicleProps,
+  FlightConfigType,
   PropellersInfoType,
   WheelsInfoType,
 } from "./vehicles/EcctrlVehicle";
@@ -24,9 +26,16 @@ export type {
   WheelInfoType,
 } from "./vehicles/components/ShapeCastWheel";
 
-export { default as ThrustPropeller } from "./vehicles/components/ThrustPropeller";
+export {
+  default as ThrustPropeller,
+  MemoThrustBooster as ThrustBooster,
+  PropulsionMotor,
+} from "./vehicles/components/ThrustPropeller";
 export type {
   PropellerInfoType,
+  ThrusterKind,
+  ThrusterRegime,
+  ThrusterTelemetry,
   ThrustPropellerProps,
 } from "./vehicles/components/ThrustPropeller";
 

@@ -14,7 +14,7 @@ export type VehicleInput = {
   steerRight?: boolean;
   brake?: boolean;
 
-  // General movement for drone
+  // General movement for drone / flight / 6DOF
   throttleUp?: boolean;
   throttleDown?: boolean;
   yawLeft?: boolean;
@@ -23,6 +23,14 @@ export type VehicleInput = {
   pitchBackward?: boolean;
   rollLeft?: boolean;
   rollRight?: boolean;
+
+  // Optional 6DOF translation & booster regime inputs
+  strafeLeft?: boolean;
+  strafeRight?: boolean;
+  ascend?: boolean;
+  descend?: boolean;
+  boost?: boolean;
+  throttle?: number;
 
   // Optional joystick inputs
   joystickL?: { x: number; y: number };
