@@ -4,10 +4,9 @@ Notable changes to Ecctrl are documented here.
 
 ## 2.0.4-beta.6 - 2026-11-28
 
-- Fixed `ThrustPropeller` render-time `vehicleValue.body.current === null` mount bug by reading `vehicleValue.body.current` inside `useFrame` (matching `ShapeCastWheel`).
-- Defaulted `ThrustPropeller` `debug = false` (matching `ShapeCastWheel`) and computed leverage torque around `body.localCom()`.
-- Added point-anywhere `<ThrustBooster>` / `<PropulsionMotor>` (`kind="booster"`, `torqueRatio = 0`, `propellerModelUpdate = false`), `idleThrottle` / `boostMultiplier` propulsion regimes (`"off" | "ambient" | "on" | "max"`), and imperative `onTelemetry` hook.
-- Added `"FLIGHT"` (aerodynamic lift/drag curve + bank-to-turn rate controller) and `"6DOF"` (3-axis translation + 3-axis rate PD with headroom desaturation in `0g`) modes to `EcctrlVehicle`.
+- Fixed `ThrustPropeller` render-time `vehicleValue.body.current === null` mount bug by reading `vehicleValue.body.current` inside `useFrame` (matching `ShapeCastWheel`) and defaulting `debug = false`.
+- Computed `ThrustPropeller` leverage torque (`localPos × thrustForce`) relative to `body.localCom()`, added `idleSpin` + `boostMultiplier`, and cleared disabled (`enable={false}`) rotor authority immediately.
+- Generalized `EcctrlVehicle` mixer to handle symmetric multirotors, single-main-rotor + anti-torque tail-rotor helicopters (spinning out physically when the tail rotor is disabled/detached), `"FLIGHT"` aircraft (aerodynamic lift/drag + bank-to-turn rate controller), and `"6DOF"` vacuum spacecraft (`hoverThrottle === 0` headroom desaturation).
 
 ## 2.0.4-beta.5 - 2026-11-26
 

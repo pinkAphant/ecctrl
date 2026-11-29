@@ -17,7 +17,7 @@ import type { ForwardRefComponent } from "../shared/types";
 import { bakeCurveLUT, type CurveData } from "../curves/CurveLUT";
 import type { ReadonlyVehicleInput, VehicleInput } from "./types";
 import type { DriveWheelConfigType, SteerWheelConfigType, WheelInfoType } from "./components/ShapeCastWheel";
-import type { PropellerInfoType, ThrusterRegime } from "./components/ThrustPropeller";
+import type { PropellerInfoType } from "./components/ThrustPropeller";
 
 type TransmissionMode = "auto" | "manual"
 export type DroneControlMode = "VELOCITY" | "POSITION" | "FLIGHT" | "6DOF"
@@ -68,24 +68,22 @@ const DEFAULT_DRONE_CONFIG = {
 
 const DEFAULT_FLIGHT_CONFIG = {
     controlMode: undefined as DroneControlMode | undefined,
-    // Aerodynamics (SI units; set airDensity: 0 for pure vacuum)
     wingArea: 14,
     aspectRatio: 6.5,
     liftSlope: 5.2,
     zeroLiftDrag: 0.028,
     inducedDragFactor: 1.0,
     sideForceSlope: 1.4,
-    stallAngle: 0.32, // ~18.3 deg
+    stallAngle: 0.32,
     airDensity: 1.225,
     aeroCenterOffset: [0, 0, -0.15] as [number, number, number],
-    // Flight / 6DOF rate controller
     maxPitchRate: 2.2,
     maxRollRate: 3.2,
     maxYawRate: 1.6,
-    rateP: 6.5,
+    rateP: 5.0,
     turnCoordGain: 0.45,
-    controlAuthorityTorque: 1.0, // dynamic control surface authority scaling with dynamic pressure q
-    baseControlTorque: 0.0, // optional baseline torque when q=0 if no off-axis RCS boosters exist
+    controlAuthorityTorque: 1.0,
+    baseControlTorque: 0.0,
     throttleRate: 1.2,
     autoThrottleDecay: false,
     linearDamping6DOF: 0.0,
@@ -199,7 +197,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, [carControlConfig.engineMaxRPM, carControlConfig.finalDriveRatio, gearRatios])
 
     /**
-     * Drone / Flight / 6DOF controller preset
+     * Drone / Helicopter / Flight / 6DOF controller preset
      */
     const maxTiltTan = useMemo(() => Math.tan(droneControlConfig.maxTiltAngle), [droneControlConfig.maxTiltAngle])
     const hoverThrottle = useRef<number>(0)
@@ -210,6 +208,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const torqueWorld = useRef<THREE.Vector3>(new THREE.Vector3())
     const torqueBody = useRef<THREE.Vector3>(new THREE.Vector3())
     const transDemandBody = useRef<THREE.Vector3>(new THREE.Vector3())
+    const baseInducedTorque = useRef<THREE.Vector3>(new THREE.Vector3())
     const airDragImpulse = useRef<THREE.Vector3>(new THREE.Vector3())
     const aeroForceBody = useRef<THREE.Vector3>(new THREE.Vector3())
     const aeroForceWorld = useRef<THREE.Vector3>(new THREE.Vector3())
@@ -221,6 +220,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const worldThrustDir = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldThrustPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldTorqueDir = useRef<THREE.Vector3>(new THREE.Vector3())
+    const baseThrottleBuf = useRef<number[]>([])
     const rawThrottleBuf = useRef<number[]>([])
     // Position based preset
     const targetPosition = useRef<THREE.Vector3>(new THREE.Vector3());
@@ -255,13 +255,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      * User controls setup
      */
     const movementState = useRef<VehicleInput>({
-        // Car preset
         forward: false,
         backward: false,
         steerLeft: false,
         steerRight: false,
         brake: false,
-        // Drone / Flight / 6DOF preset
         throttleUp: false,
         throttleDown: false,
         yawLeft: false,
@@ -276,7 +274,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         descend: false,
         boost: false,
         throttle: undefined,
-        // Joystick preset
         joystickL: { x: 0, y: 0 },
         joystickR: { x: 0, y: 0 },
     })
@@ -537,43 +534,41 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, [applyWheelImpulse, updateTransmission, velocityBasedCarControl])
 
     /**
-     * Propulsion / Drone / Flight / 6DOF control logics
+     * Propulsion / Drone / Helicopter / Flight / 6DOF control logics
      */
     const propellerPotential = useRef({
         sumLX: 0, sumLY: 0, sumLZ: 0,
-        posLX: 0, negLX: 0,
-        posLY: 0, negLY: 0,
-        posLZ: 0, negLZ: 0,
+        posLY: 0,
         sumAX: 0, sumAY: 0, sumAZ: 0,
+        posAX: 0, negAX: 0,
+        posAY: 0, negAY: 0,
+        posAZ: 0, negAZ: 0,
     })
 
     const computePropellerPotential = useCallback((propellers: PropellersInfoType) => {
-        let sumLX = 0, sumLY = 0, sumLZ = 0
-        let posLX = 0, negLX = 0
-        let posLY = 0, negLY = 0
-        let posLZ = 0, negLZ = 0
+        let sumLX = 0, sumLY = 0, sumLZ = 0, posLY = 0
         let sumAX = 0, sumAY = 0, sumAZ = 0
+        let posAX = 0, negAX = 0, posAY = 0, negAY = 0, posAZ = 0, negAZ = 0
         propellers.forEach(p => {
+            if (p.current.enable === false) return
             const { lx, ly, lz, ax, ay, az } = p.current
-            sumLX += lx
-            sumLY += ly
-            sumLZ += lz
-            if (lx > 0) posLX += lx; else negLX -= lx
-            if (ly > 0) posLY += ly; else negLY -= ly
-            if (lz > 0) posLZ += lz; else negLZ -= lz
-            sumAX += Math.abs(ax)
-            sumAY += Math.abs(ay)
-            sumAZ += Math.abs(az)
+            sumLX += lx; sumLY += ly; sumLZ += lz
+            if (ly > 0) posLY += ly
+            sumAX += Math.abs(ax); sumAY += Math.abs(ay); sumAZ += Math.abs(az)
+            if (ax > 0) posAX += ax; else negAX -= ax
+            if (ay > 0) posAY += ay; else negAY -= ay
+            if (az > 0) posAZ += az; else negAZ -= az
         })
         const pot = propellerPotential.current
         pot.sumLX = sumLX; pot.sumLY = sumLY; pot.sumLZ = sumLZ
-        pot.posLX = posLX; pot.negLX = negLX
-        pot.posLY = posLY; pot.negLY = negLY
-        pot.posLZ = posLZ; pot.negLZ = negLZ
+        pot.posLY = posLY
         pot.sumAX = sumAX; pot.sumAY = sumAY; pot.sumAZ = sumAZ
+        pot.posAX = posAX; pot.negAX = negAX
+        pot.posAY = posAY; pot.negAY = negAY
+        pot.posAZ = posAZ; pot.negAZ = negAZ
     }, [])
 
-    const positionBasedDroneControl = useCallback((weight: number, sumWorldLY: number) => {
+    const positionBasedDroneControl = useCallback((weight: number, liftWorldLY: number) => {
         posError.current.subVectors(targetPosition.current, vehiclePos.current);
         const vertPosErrorMag = posError.current.dot(upAxis.current);
         horizPosError.current.copy(posError.current).projectOnPlane(upAxis.current)
@@ -583,7 +578,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         const vertControl = clamp(vertPosErrorMag * droneControlConfig.VERT_POS_P, -droneControlConfig.VERT_POS_D * droneControlConfig.maxVertSpeed, droneControlConfig.VERT_POS_D * droneControlConfig.maxVertSpeed);
         const vertForceMag = weight + vertControl - vertLinVelMag * droneControlConfig.VERT_POS_D;
-        hoverThrottle.current = Math.max(0, vertForceMag / (sumWorldLY || 1))
+        hoverThrottle.current = Math.max(0, vertForceMag / (liftWorldLY || 1))
         transDemandBody.current.set(0, 0, 0)
 
         const effectiveWeight = Math.max(weight, 1e-4)
@@ -606,7 +601,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         torqueBody.current.copy(torqueWorld.current).applyQuaternion(vehicleInvertQuat.current);
     }, [droneControlConfig, maxTiltTan]);
 
-    const velocityBasedDroneControl = useCallback((input: VehicleInput, body: RapierRigidBody, weight: number, sumWorldLY: number) => {
+    const velocityBasedDroneControl = useCallback((input: VehicleInput, body: RapierRigidBody, weight: number, liftWorldLY: number) => {
         const throttleIn = clamp((input.throttleUp ? 1 : 0) - (input.throttleDown ? 1 : 0) + (input.joystickL?.y ?? 0), -1, 1);
         const yawIn = clamp((input.yawLeft ? 1 : 0) - (input.yawRight ? 1 : 0) - (input.joystickL?.x ?? 0), -1, 1);
         const pitchIn = clamp((input.pitchForward ? 1 : 0) - (input.pitchBackward ? 1 : 0) + (input.joystickR?.y ?? 0), -1, 1);
@@ -626,8 +621,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         horizAccCmd.current.copy(linVelError.current).projectOnPlane(upAxis.current).multiplyScalar(droneControlConfig.HORIZ_VEL_P).clampLength(0, refG * maxTiltTan)
 
         const verticalForceMag = weight + vertAccCmd.current * body.mass();
-        hoverThrottle.current = Math.max(0, verticalForceMag / (sumWorldLY || 1));
-        transDemandBody.current.set(0, 0, 0)
+        hoverThrottle.current = Math.max(0, verticalForceMag / (liftWorldLY || 1));
+        // Optional forward pusher rotor / jet on compound heli
+        const fwdBoost = (input.forward ? 1 : 0) - (input.backward ? 1 : 0)
+        transDemandBody.current.set(0, 0, Math.max(0, fwdBoost))
 
         targetUp.current.copy(upAxis.current).multiplyScalar(refG).add(horizAccCmd.current).normalize();
         tiltError.current.crossVectors(vehicleYAxis.current, targetUp.current);
@@ -644,10 +641,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         torqueBody.current.copy(torqueWorld.current).applyQuaternion(vehicleInvertQuat.current);
     }, [droneControlConfig, maxTiltTan]);
 
-    /**
-     * Flight Turn Controller ("FLIGHT" mode: Prop planes, jets, spaceplanes)
-     * Body-frame rate controller (bank-to-turn + pitch + coordinated yaw) + aerodynamic lift/drag curve.
-     */
     const flightModeControl = useCallback((input: VehicleInput, body: RapierRigidBody) => {
         const dt = world.timestep
         if (input.throttle !== undefined) {
@@ -661,13 +654,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             }
         }
 
-        // Body-frame attitude inputs:
-        // pitchIn > 0 => nose UP (-X body axis when +X=left, +Y=up, +Z=forward: right-hand rule around +X rotates +Y toward +Z => nose DOWN! Wait: let's verify Three.js right-hand rule!)
-        // Check Three.js right-hand rule:
-        // Basis: +X = left, +Y = up, +Z = forward: cross(+X, +Y) = (1,0,0) x (0,1,0) = (0,0,1) = +Z!
-        // Right-hand curl around +X: fingers curl from +Y toward +Z (nose pitches DOWN).
-        // Right-hand curl around +Y: fingers curl from +Z toward +X (nose yaws LEFT).
-        // Right-hand curl around +Z: fingers curl from +X toward +Y (left wing goes UP => rolls RIGHT).
         const pitchUpIn = clamp((input.pitchBackward ? 1 : 0) - (input.pitchForward ? 1 : 0) - (input.joystickR?.y ?? 0), -1, 1)
         const rollRightIn = clamp((input.rollRight ? 1 : 0) - (input.rollLeft ? 1 : 0) + (input.joystickR?.x ?? 0), -1, 1)
         const yawLeftIn = clamp((input.yawLeft ? 1 : 0) - (input.yawRight ? 1 : 0) - (input.joystickL?.x ?? 0), -1, 1)
@@ -681,8 +667,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         const speedSq = vx * vx + vy * vy + vz * vz
         const speed = Math.sqrt(speedSq)
 
-        // Banked turn coordination: when banked sideways around world up, add gentle coordinated yaw into the bank
-        // Roll right => left wing up (+X dots +upAxis > 0) => nose turns right (-Y yaw)
         const bankSin = clamp(vehicleXAxis.current.dot(upAxis.current), -1, 1)
         const coordYawRate = speed > 2 && referenceGravityMag.current > 1e-4
             ? -(referenceGravityMag.current / Math.max(speed, 6)) * bankSin * flightControlConfig.turnCoordGain
@@ -692,25 +676,18 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         const targetWy = yawLeftIn * flightControlConfig.maxYawRate + coordYawRate
         const targetWz = rollRightIn * flightControlConfig.maxRollRate
 
-        const errWx = targetWx - bodyAngVel.current.x
-        const errWy = targetWy - bodyAngVel.current.y
-        const errWz = targetWz - bodyAngVel.current.z
-
         hoverThrottle.current = 0
-        // Forward thrust demand along +Z (and optional VTOL lift if throttleUp + ascend)
         const vtolUp = (input.ascend ? 1 : 0) - (input.descend ? 1 : 0)
         transDemandBody.current.set(0, vtolUp, flightThrottle.current)
 
-        const pI = body.principalInertia()
-        // Normalized torque demand for booster/RCS mixer AND scaled physical torque for aerodynamic control surfaces
         torqueBody.current.set(
-            errWx * flightControlConfig.rateP * pI.x,
-            errWy * flightControlConfig.rateP * pI.y,
-            errWz * flightControlConfig.rateP * pI.z,
+            (targetWx - bodyAngVel.current.x) * flightControlConfig.rateP,
+            (targetWy - bodyAngVel.current.y) * flightControlConfig.rateP,
+            (targetWz - bodyAngVel.current.z) * flightControlConfig.rateP,
         )
 
-        // Aerodynamic lift, induced + parasitic drag, side-slip damping, and dynamic-pressure control surface authority
         const rho = Math.max(0, flightControlConfig.airDensity)
+        const pI = body.principalInertia()
         if (rho > 0 && speed > 0.05 && !body.isSleeping()) {
             const q = 0.5 * rho * speedSq
             const S = flightControlConfig.wingArea
@@ -718,7 +695,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             const beta = Math.atan2(vx, Math.max(Math.abs(vz), 0.1))
             const stall = Math.max(0.05, flightControlConfig.stallAngle)
 
-            // Smooth post-stall lift curve: linear up to stallAngle, smooth decay into flat-plate sin(2*alpha)
             let cl: number
             const absA = Math.abs(alpha)
             if (absA <= stall) {
@@ -735,14 +711,12 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             const cd = flightControlConfig.zeroLiftDrag + cdInduced + 0.6 * Math.sin(beta) * Math.sin(beta)
             const cy = -flightControlConfig.sideForceSlope * beta
 
-            // Wind axes in body space: drag opposes bodyLinVel; lift is perpendicular to bodyLinVel in the Y-Z plane
             const invSpd = 1 / speed
             const ux = vx * invSpd, uy = vy * invSpd, uz = vz * invSpd
             const dragMag = q * S * cd
             const liftMag = q * S * cl
             const sideMag = q * S * cy
 
-            // Lift direction in Y-Z plane orthogonal to forward flow: (0, uz, -uy) normalized
             const yzLen = Math.hypot(uy, uz)
             const lyDir = yzLen > 1e-4 ? uz / yzLen : 1
             const lzDir = yzLen > 1e-4 ? -uy / yzLen : 0
@@ -752,7 +726,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 -uy * dragMag + lyDir * liftMag,
                 -uz * dragMag + lzDir * liftMag,
             )
-            // Clamp aerodynamic impulse for numerical passivity at extreme speeds / large dt
             const maxPassivityImpulse = body.mass() * Math.max(speed, 20) * 0.85
             aeroForceWorld.current.copy(aeroForceBody.current).applyQuaternion(vehicleQuat.current).multiplyScalar(dt)
             if (aeroForceWorld.current.length() > maxPassivityImpulse) {
@@ -763,27 +736,29 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             aeroWorldPos.current.set(acx, acy, acz).applyQuaternion(vehicleQuat.current).add(vehiclePos.current)
             body.applyImpulseAtPoint(aeroForceWorld.current, aeroWorldPos.current, false)
 
-            // Aerodynamic control surfaces (aileron / elevator / rudder authority proportional to dynamic pressure, smoothly saturating)
             const qFactor = clamp(q / 180, 0, 2.5) * flightControlConfig.controlAuthorityTorque + flightControlConfig.baseControlTorque
             if (qFactor > 1e-5) {
-                aeroCtrlTorqueBody.current.copy(torqueBody.current).multiplyScalar(qFactor * dt)
+                aeroCtrlTorqueBody.current.set(
+                    torqueBody.current.x * pI.x * qFactor * dt,
+                    torqueBody.current.y * pI.y * qFactor * dt,
+                    torqueBody.current.z * pI.z * qFactor * dt,
+                )
                 aeroCtrlTorqueWorld.current.copy(aeroCtrlTorqueBody.current).applyQuaternion(vehicleQuat.current)
                 body.applyTorqueImpulse(aeroCtrlTorqueWorld.current, false)
             }
         } else if (flightControlConfig.baseControlTorque > 1e-5 && !body.isSleeping()) {
-            aeroCtrlTorqueBody.current.copy(torqueBody.current).multiplyScalar(flightControlConfig.baseControlTorque * dt)
+            aeroCtrlTorqueBody.current.set(
+                torqueBody.current.x * pI.x * flightControlConfig.baseControlTorque * dt,
+                torqueBody.current.y * pI.y * flightControlConfig.baseControlTorque * dt,
+                torqueBody.current.z * pI.z * flightControlConfig.baseControlTorque * dt,
+            )
             aeroCtrlTorqueWorld.current.copy(aeroCtrlTorqueBody.current).applyQuaternion(vehicleQuat.current)
             body.applyTorqueImpulse(aeroCtrlTorqueWorld.current, false)
         }
     }, [flightControlConfig, world])
 
-    /**
-     * 6DOF Spacecraft / RCS Pod Controller ("6DOF" mode)
-     * Direct 3-axis translation demand (lx, ly, lz) + 3-axis body rate PD (ax, ay, az) with zero horizon lock.
-     */
     const sixDofModeControl = useCallback((input: VehicleInput, body: RapierRigidBody) => {
         const dt = world.timestep
-        // Forward/back translation: forward/backward or throttleUp/throttleDown or joystickL.y or explicit throttle
         const fwdIn = input.throttle !== undefined
             ? clamp(input.throttle, -1, 1)
             : clamp(
@@ -793,12 +768,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 -1,
                 1,
             )
-        // Lateral translation (+X = left, -X = right)
         const leftIn = clamp((input.strafeLeft ? 1 : 0) - (input.strafeRight ? 1 : 0), -1, 1)
-        // Vertical body translation (+Y = dorsal up, -Y = ventral down)
         const upIn = clamp((input.ascend ? 1 : 0) - (input.descend ? 1 : 0), -1, 1)
 
-        // Body attitude rates
         const pitchUpIn = clamp((input.pitchBackward ? 1 : 0) - (input.pitchForward ? 1 : 0) - (input.joystickR?.y ?? 0), -1, 1)
         const rollRightIn = clamp((input.rollRight ? 1 : 0) - (input.rollLeft ? 1 : 0) + (input.joystickR?.x ?? 0), -1, 1)
         const yawLeftIn = clamp(
@@ -812,7 +784,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         bodyLinVel.current.copy(vehicleLinVel.current).applyQuaternion(vehicleInvertQuat.current)
         bodyAngVel.current.copy(vehicleAngVel.current).applyQuaternion(vehicleInvertQuat.current)
 
-        // Optional inertial brake (`brake: true`) damps linear velocity along available booster axes
         let cmdX = leftIn
         let cmdY = upIn
         let cmdZ = fwdIn
@@ -831,13 +802,17 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         const pI = body.principalInertia()
         torqueBody.current.set(
-            (targetWx - bodyAngVel.current.x) * flightControlConfig.rateP * pI.x,
-            (targetWy - bodyAngVel.current.y) * flightControlConfig.rateP * pI.y,
-            (targetWz - bodyAngVel.current.z) * flightControlConfig.rateP * pI.z,
+            (targetWx - bodyAngVel.current.x) * flightControlConfig.rateP,
+            (targetWy - bodyAngVel.current.y) * flightControlConfig.rateP,
+            (targetWz - bodyAngVel.current.z) * flightControlConfig.rateP,
         )
 
         if (flightControlConfig.baseControlTorque > 1e-5 && !body.isSleeping()) {
-            aeroCtrlTorqueBody.current.copy(torqueBody.current).multiplyScalar(flightControlConfig.baseControlTorque * dt)
+            aeroCtrlTorqueBody.current.set(
+                torqueBody.current.x * pI.x * flightControlConfig.baseControlTorque * dt,
+                torqueBody.current.y * pI.y * flightControlConfig.baseControlTorque * dt,
+                torqueBody.current.z * pI.z * flightControlConfig.baseControlTorque * dt,
+            )
             aeroCtrlTorqueWorld.current.copy(aeroCtrlTorqueBody.current).applyQuaternion(vehicleQuat.current)
             body.applyTorqueImpulse(aeroCtrlTorqueWorld.current, false)
         }
@@ -848,85 +823,129 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, [flightControlConfig, world])
 
     /**
-     * Compute raw un-clamped throttle demand for a single propeller/booster.
-     */
-    const computeRawThrusterMix = useCallback((propeller: Readonly<PropellerInfoType>, isFlightOr6Dof: boolean) => {
-        const pot = propellerPotential.current
-        const rotMix =
-            (torqueBody.current.x * propeller.ax) / (pot.sumAX || 1) +
-            (torqueBody.current.z * propeller.az) / (pot.sumAZ || 1) +
-            (torqueBody.current.y * propeller.ay) / (pot.sumAY || 1)
-
-        if (!isFlightOr6Dof) {
-            return hoverThrottle.current + rotMix
-        }
-
-        // Directional translation projection: fire thrusters aligned with commanded body translation vector
-        let transMix = 0
-        const maxT = propeller.maxThrust || 1
-        const dx = transDemandBody.current.x
-        const dy = transDemandBody.current.y
-        const dz = transDemandBody.current.z
-        if (dx > 0 && propeller.lx > 0) transMix += dx * (propeller.lx / maxT)
-        else if (dx < 0 && propeller.lx < 0) transMix += (-dx) * (-propeller.lx / maxT)
-        if (dy > 0 && propeller.ly > 0) transMix += dy * (propeller.ly / maxT)
-        else if (dy < 0 && propeller.ly < 0) transMix += (-dy) * (-propeller.ly / maxT)
-        if (dz > 0 && propeller.lz > 0) transMix += dz * (propeller.lz / maxT)
-        else if (dz < 0 && propeller.lz < 0) transMix += (-dz) * (-propeller.lz / maxT)
-
-        return hoverThrottle.current + transMix + rotMix
-    }, [])
-
-    /**
-     * Headroom-desaturated mixer + ambient/on/max regime resolver.
-     * Fixes hoverThrottle===0 / 0g attitude starvation while preserving hover altitude in 1g drones.
+     * Unified 6-DOF Wrench & Anti-Torque Mixer:
+     * 1. Allocates base throttle only to thrusters aligned with lift (`hoverThrottle * ly/maxThrust`) or translation (`transDemandBody`).
+     *    -> A helicopter's side tail rotor (`ly === 0`) does NOT needlessly spin at `hoverThrottle`.
+     * 2. Measures exact uncompensated torque `Σ (base_i * a_i)` induced by those lifting/translating rotors!
+     *    -> On a symmetric quadcopter, `Σ (base_i * ay_i) === 0`.
+     *    -> On a single-main-rotor helicopter (`mainRotor.ay = +maxThrust * torqueRatio`), `baseInducedTorque.y` equals the exact
+     *       Newton-meter shaft reaction torque trying to spin the fuselage, so the side tail rotor (`tail.ay < 0`) automatically fires
+     *       at the exact feed-forward throttle `baseInducedTorque.y / (-tail.ay)` + yaw PD trim to lock heading!
+     *    -> If the tail rotor is shot out (`enable={false}` or unregistered), `negAY === 0`, nothing can oppose the main rotor's
+     *       `torqueImpulse`, and the helicopter spins out violently from real Rapier WASM torque!
      */
     const applyMixerImpulse = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
         const isFlightOr6Dof = activeAirMode === "FLIGHT" || activeAirMode === "6DOF"
         const boostActive = Boolean(input.boost)
+        const pot = propellerPotential.current
 
-        // Pass 1: compute raw throttle demands & headroom desaturation shift so attitude authority works at 0 hoverThrottle & 0g
-        const buf = rawThrottleBuf.current
-        buf.length = 0
-        let maxRaw = -Infinity
-        let minRaw = Infinity
+        const baseBuf = baseThrottleBuf.current
+        const rawBuf = rawThrottleBuf.current
+        baseBuf.length = 0
+        rawBuf.length = 0
+
+        let indX = 0, indY = 0, indZ = 0
         let idx = 0
+        const dx = transDemandBody.current.x
+        const dy = transDemandBody.current.y
+        const dz = transDemandBody.current.z
+
         propellers.forEach((propeller) => {
-            const raw = computeRawThrusterMix(propeller.current, isFlightOr6Dof)
-            buf[idx++] = raw
-            if (raw > maxRaw) maxRaw = raw
-            if (raw < minRaw) minRaw = raw
+            const p = propeller.current
+            if (p.enable === false) {
+                baseBuf[idx++] = 0
+                return
+            }
+            const maxT = p.maxThrust || 1
+            let base = 0
+            if (hoverThrottle.current > 0 && p.ly > 0) {
+                base += hoverThrottle.current * (p.ly / maxT)
+            }
+            if (dx > 0 && p.lx > 0) base += dx * (p.lx / maxT)
+            else if (dx < 0 && p.lx < 0) base += (-dx) * (-p.lx / maxT)
+            if (dy > 0 && p.ly > 0) base += dy * (p.ly / maxT)
+            else if (dy < 0 && p.ly < 0) base += (-dy) * (-p.ly / maxT)
+            if (dz > 0 && p.lz > 0) base += dz * (p.lz / maxT)
+            else if (dz < 0 && p.lz < 0) base += (-dz) * (-p.lz / maxT)
+
+            base = clamp(base, 0, 1)
+            baseBuf[idx++] = base
+            indX += base * p.ax
+            indY += base * p.ay
+            indZ += base * p.az
+        })
+        baseInducedTorque.current.set(indX, indY, indZ)
+
+        // Pass 2: combine feed-forward anti-torque (-ind) + attitude PD demand (torqueBody)
+        let maxLiftRaw = -Infinity
+        let minLiftRaw = Infinity
+        let liftRotorCount = 0
+        let j = 0
+        propellers.forEach((propeller) => {
+            const p = propeller.current
+            if (p.enable === false) {
+                rawBuf[j++] = 0
+                return
+            }
+            const base = baseBuf[j]
+
+            // Anti-torque feed-forward: only thrusters that OPPOSE an uncompensated base torque (and aren't the sole source of it) counter it
+            let ffMix = 0
+            if (Math.abs(indY) > 1e-3 && p.ay * indY < 0) {
+                const oppCapY = indY > 0 ? pot.negAY : pot.posAY
+                if (oppCapY > 1e-4) ffMix += (-indY * p.ay) / (oppCapY * Math.abs(p.ay) || 1) * Math.abs(p.ay)
+                // Simplifies cleanly: if tail rotor(s) have total opposing torque capacity `oppCapY`, each opposing rotor gets `|indY| / oppCapY`!
+            }
+            // Exact proportional allocation across opposing actuators:
+            ffMix = 0
+            if (indX > 1e-3 && p.ax < 0 && pot.negAX > 1e-4) ffMix += indX / pot.negAX
+            else if (indX < -1e-3 && p.ax > 0 && pot.posAX > 1e-4) ffMix += (-indX) / pot.posAX
+            if (indY > 1e-3 && p.ay < 0 && pot.negAY > 1e-4) ffMix += indY / pot.negAY
+            else if (indY < -1e-3 && p.ay > 0 && pot.posAY > 1e-4) ffMix += (-indY) / pot.posAY
+            if (indZ > 1e-3 && p.az < 0 && pot.negAZ > 1e-4) ffMix += indZ / pot.negAZ
+            else if (indZ < -1e-3 && p.az > 0 && pot.posAZ > 1e-4) ffMix += (-indZ) / pot.posAZ
+
+            const pdMix =
+                (torqueBody.current.x * p.ax) / (pot.sumAX || 1) +
+                (torqueBody.current.z * p.az) / (pot.sumAZ || 1) +
+                (torqueBody.current.y * p.ay) / (pot.sumAY || 1)
+
+            const raw = base + ffMix + pdMix
+            rawBuf[j++] = raw
+            if (p.ly > (p.maxThrust || 1) * 0.5) {
+                liftRotorCount++
+                if (raw > maxLiftRaw) maxLiftRaw = raw
+                if (raw < minLiftRaw) minLiftRaw = raw
+            }
         })
 
-        // Headroom shift for symmetric multirotors: if maxRaw > 1 and we have bottom headroom, shift down;
-        // if minRaw < 0 and hoverThrottle > 0, only shift when symmetric vertical rotors would lose differential torque.
-        let headroomShift = 0
-        if (!isFlightOr6Dof && propellers.size > 1) {
-            if (maxRaw > 1 && minRaw > 0) {
-                headroomShift = -Math.min(maxRaw - 1, minRaw)
-            } else if (minRaw < 0 && maxRaw < 1 && hoverThrottle.current > 1e-3) {
-                headroomShift = Math.min(-minRaw, 1 - maxRaw)
+        // Symmetric multirotor headroom desaturation so quadcopters keep roll/pitch authority at 0 or full collective
+        let liftHeadroomShift = 0
+        if (!isFlightOr6Dof && liftRotorCount > 1) {
+            if (maxLiftRaw > 1 && minLiftRaw > 0) {
+                liftHeadroomShift = -Math.min(maxLiftRaw - 1, minLiftRaw)
+            } else if (minLiftRaw < 0 && maxLiftRaw < 1 && hoverThrottle.current > 1e-3) {
+                liftHeadroomShift = Math.min(-minLiftRaw, 1 - maxLiftRaw)
             }
         }
 
-        // Wake up check: wake when any thruster has active command or changed throttle
         if (body.isSleeping()) {
             let shouldWake = false
             let i = 0
             for (const propeller of propellers.values()) {
                 const info = propeller.current
+                const shift = info.ly > (info.maxThrust || 1) * 0.5 ? liftHeadroomShift : 0
                 const boostCap = boostActive ? Math.max(1, info.boostMultiplier ?? 1) : 1
-                const rawCmd = clamp(buf[i++] + headroomShift, 0, 1) * boostCap
-                if (rawCmd > 1e-4 || Math.abs(rawCmd - info.throttle) > 1e-4) {
+                const cmd = info.enable === false ? 0 : clamp(rawBuf[i] + shift, 0, 1) * boostCap
+                i++
+                if (cmd > 1e-4 || Math.abs(cmd - info.throttle) > 1e-4) {
                     shouldWake = true
                     break
                 }
             }
-            // Also wake in FLIGHT/6DOF when attitude torque is commanded
             if (!shouldWake && isFlightOr6Dof && torqueBody.current.lengthSq() > 1e-5) {
                 shouldWake = true
             }
-
             if (!shouldWake) return
             body.wakeUp()
         }
@@ -934,30 +953,22 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         let k = 0
         propellers.forEach((propeller) => {
             const info = propeller.current
-            const idle = clamp(info.idleThrottle ?? 0, 0, 1)
-            const boostMult = Math.max(1, info.boostMultiplier ?? 1)
-            const baseThrottle = clamp(buf[k++] + headroomShift, 0, 1)
-            const finalThrottle = boostActive && baseThrottle > 1e-3
-                ? baseThrottle * boostMult
-                : baseThrottle
-
-            // Resolve clean 4-stage propulsion regime: off -> ambient (non-boosting visual idle) -> on -> max (boost)
-            let regime: ThrusterRegime
-            if (boostActive && finalThrottle > 1.001) {
-                regime = "max"
-            } else if (finalThrottle > Math.max(1e-3, idle * 0.25)) {
-                regime = "on"
-            } else if (idle > 1e-4 && info.enable !== false) {
-                regime = "ambient"
-            } else {
-                regime = "off"
+            if (info.enable === false) {
+                k++
+                info.finalThrottle = 0
+                info.setThrottle?.(0)
+                info.thrustImpulse.set(0, 0, 0)
+                info.torqueImpulse.set(0, 0, 0)
+                return
             }
+            const shift = info.ly > (info.maxThrust || 1) * 0.5 ? liftHeadroomShift : 0
+            const boostMult = Math.max(1, info.boostMultiplier ?? 1)
+            const baseClamped = clamp(rawBuf[k++] + shift, 0, 1)
+            const finalThrottle = boostActive && baseClamped > 1e-3 ? baseClamped * boostMult : baseClamped
 
-            info.regime = regime
             info.finalThrottle = finalThrottle
             if (info.setThrottle) info.setThrottle(finalThrottle);
 
-            // Store world-space telemetry so app/example VFX emitters can render flames/sparks/trails with zero engine bloat
             worldThrustDir.current.copy(info.thrustDir).applyQuaternion(vehicleQuat.current).normalize();
             worldThrustPos.current.copy(info.thrustPos).applyQuaternion(vehicleQuat.current).add(vehiclePos.current);
             worldTorqueDir.current.copy(info.torqueDir).applyQuaternion(vehicleQuat.current).normalize();
@@ -967,7 +978,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             info.thrustImpulse.copy(worldThrustDir.current).multiplyScalar(info.maxThrust! * finalThrottle * world.timestep)
             info.torqueImpulse.copy(worldTorqueDir.current).multiplyScalar(info.maxThrust! * finalThrottle * world.timestep * info.torqueRatio!)
 
-            // Ambient regime is strictly non-boosting (finalThrottle === 0 when uncommanded); only apply physics when non-zero
             if (finalThrottle > 0) {
                 body.applyImpulseAtPoint(info.thrustImpulse, info.worldThrustPos, false);
                 if (info.torqueRatio !== 0) {
@@ -975,7 +985,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 }
             }
         })
-    }, [activeAirMode, computeRawThrusterMix, world])
+    }, [activeAirMode, world])
 
     const applyAirDrag = useCallback((body: RapierRigidBody) => {
         if (droneControlConfig.airDragFactor <= 0 || body.isSleeping()) return
@@ -983,42 +993,37 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         body.applyImpulse(airDragImpulse.current, false)
     }, [droneControlConfig.airDragFactor, world])
 
-    const ensurePropellersInitialized = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody) => {
-        // Ensure newly mounted propellers/boosters compute localPos/thrustDir before frame-1 mixer runs,
-        // regardless of child vs parent useFrame registration order.
+    const syncAllPropellers = useCallback((propellers: MutablePropellersInfoType) => {
         propellers.forEach((p) => {
-            const info = p.current
-            if (info.thrustDir.lengthSq() === 0 && info.maxThrust && info.maxThrust > 0) {
-                // Fallback only if child useFrame hasn't run yet on frame 1; ThrustPropeller overwrites on its own tick
-                info.thrustDir.set(0, info.invertThrust ? -1 : 1, 0)
-                info.torqueDir.set(0, info.invertTorque ? -1 : 1, 0)
-                info.ly = info.thrustDir.y * info.maxThrust
-                info.ay = info.torqueDir.y * info.maxThrust * (info.torqueRatio ?? 0)
-            }
+            p.current.sync?.()
         })
-        void body
     }, [])
 
     const applyDroneControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
         if (!body) return;
 
-        ensurePropellersInitialized(propellers, body);
+        syncAllPropellers(propellers);
         computePropellerPotential(propellers);
 
-        const sumWorldLY =
+        // Positive vertical lifting capacity in world up direction (excludes sideways tail rotors / aft pushers)
+        const liftWorldLY = Math.max(
+            0,
+            propellerPotential.current.posLY * vehicleYAxis.current.dot(upAxis.current),
+        ) || (
             propellerPotential.current.sumLX * vehicleXAxis.current.dot(upAxis.current) +
             propellerPotential.current.sumLY * vehicleYAxis.current.dot(upAxis.current) +
-            propellerPotential.current.sumLZ * vehicleZAxis.current.dot(upAxis.current);
+            propellerPotential.current.sumLZ * vehicleZAxis.current.dot(upAxis.current)
+        );
         const weight = body.mass() * referenceGravityMag.current
 
         switch (activeAirMode) {
             case "POSITION":
-                positionBasedDroneControl(weight, sumWorldLY);
+                positionBasedDroneControl(weight, liftWorldLY);
                 applyMixerImpulse(propellers, body, input);
                 applyAirDrag(body);
                 break;
             case "VELOCITY":
-                velocityBasedDroneControl(input, body, weight, sumWorldLY);
+                velocityBasedDroneControl(input, body, weight, liftWorldLY);
                 applyMixerImpulse(propellers, body, input);
                 applyAirDrag(body);
                 break;
@@ -1036,10 +1041,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         applyAirDrag,
         applyMixerImpulse,
         computePropellerPotential,
-        ensurePropellersInitialized,
         flightModeControl,
         positionBasedDroneControl,
         sixDofModeControl,
+        syncAllPropellers,
         velocityBasedDroneControl,
     ]);
 

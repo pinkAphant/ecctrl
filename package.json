@@ -109,6 +109,8 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
+    "@react-three/test-renderer": "^9.1.1",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
@@ -117,6 +119,7 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "three": "^0.184.0",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vite": "^8.0.16"
   },
@@ -144,6 +147,7 @@
     "build:example": "vite build -c vercelVite.config.js",
     "preview": "vite preview -c vercelVite.config.js",
     "typecheck": "tsc --noEmit --pretty false",
+    "test": "node --import tsx --test \"test/**/*.test.tsx\"",
     "pack:dry": "npm pack --dry-run",
     "prepack": "npm run build:lib"
   }
