@@ -65,6 +65,8 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      */
     const localPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const localQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
+    const localScale = useRef<THREE.Vector3>(new THREE.Vector3())
+    const localMat = useRef<THREE.Matrix4>(new THREE.Matrix4())
     const worldPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const comOffset = useRef<THREE.Vector3>(new THREE.Vector3())
@@ -200,13 +202,24 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     const updatePropellerInfo = useCallback((body: RapierRigidBody) => {
         if (!thrustPropellerRef.current) return
 
-        thrustPropellerRef.current.updateWorldMatrix(true, false);
-        thrustPropellerRef.current.getWorldPosition(worldPos.current);
-        thrustPropellerRef.current.getWorldQuaternion(worldQuat.current);
-        vehicleInvertQuat.current.copy(vehicleQuat.current).invert()
-
-        localPos.current.subVectors(worldPos.current, vehiclePos.current).applyQuaternion(vehicleInvertQuat.current);
-        localQuat.current.multiplyQuaternions(vehicleInvertQuat.current, worldQuat.current);
+        const bodyGroup = vehicleValue?.bodyGroup?.current
+        if (bodyGroup) {
+            localMat.current.identity()
+            let cur: THREE.Object3D | null = thrustPropellerRef.current
+            while (cur && cur !== bodyGroup) {
+                cur.updateMatrix()
+                localMat.current.premultiply(cur.matrix)
+                cur = cur.parent
+            }
+            localMat.current.decompose(localPos.current, localQuat.current, localScale.current)
+        } else {
+            thrustPropellerRef.current.updateWorldMatrix(true, false);
+            thrustPropellerRef.current.getWorldPosition(worldPos.current);
+            thrustPropellerRef.current.getWorldQuaternion(worldQuat.current);
+            vehicleInvertQuat.current.copy(vehicleQuat.current).invert()
+            localPos.current.subVectors(worldPos.current, vehiclePos.current).applyQuaternion(vehicleInvertQuat.current);
+            localQuat.current.multiplyQuaternions(vehicleInvertQuat.current, worldQuat.current);
+        }
 
         thrustDir.current.set(0, invertThrust ? -1 : 1, 0).applyQuaternion(localQuat.current);
         thrustForce.current.copy(thrustDir.current).multiplyScalar(maxThrust);
@@ -231,7 +244,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         propellerInfo.current.torqueDir = reactionTorqueDir.current
         propellerInfo.current.torquePot = torqueInfluence.current
         propellerInfo.current.throttle = throttle.current
-    }, [invertThrust, invertTorque, maxThrust, torqueRatio])
+    }, [invertThrust, invertTorque, maxThrust, torqueRatio, vehicleValue])
 
     const clearDisabledPropeller = useCallback(() => {
         const p = propellerInfo.current
@@ -252,6 +265,10 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         }
         const vehicleBody = vehicleValue.body.current
         if (!vehicleBody || !thrustPropellerRef.current) return false
+        // Walk up to root scene and update matrices so freshly mounted rotors never read stale identity transforms
+        let root: THREE.Object3D = thrustPropellerRef.current
+        while (root.parent) root = root.parent
+        root.updateMatrixWorld(true)
         updateVehicleInfo(vehicleBody)
         updatePropellerInfo(vehicleBody)
         return true

@@ -98,6 +98,7 @@ type MutableWheelsInfoType = Map<string, React.RefObject<Readonly<WheelInfoType>
 type MutablePropellersInfoType = Map<string, React.RefObject<PropellerInfoType>>;
 export const VehicleContext = createContext<{
     body: React.RefObject<RapierRigidBody | null>
+    bodyGroup: React.RefObject<THREE.Group | null>
     upAxis: React.RefObject<THREE.Vector3>
     gravityDir: React.RefObject<THREE.Vector3>
     gravityMag: React.RefObject<number>
@@ -282,6 +283,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      * Vehicle collider/model preset
      */
     const vehicleRef = useRef<RapierRigidBody>(null)
+    const vehicleGroupRef = useRef<THREE.Group>(null)
     const vehiclePos = useRef<THREE.Vector3>(new THREE.Vector3())
     const vehicleQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const vehicleInvertQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
@@ -889,15 +891,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             }
             const base = baseBuf[j]
 
-            // Anti-torque feed-forward: only thrusters that OPPOSE an uncompensated base torque (and aren't the sole source of it) counter it
+            // Exact proportional anti-torque feed-forward across opposing actuators:
             let ffMix = 0
-            if (Math.abs(indY) > 1e-3 && p.ay * indY < 0) {
-                const oppCapY = indY > 0 ? pot.negAY : pot.posAY
-                if (oppCapY > 1e-4) ffMix += (-indY * p.ay) / (oppCapY * Math.abs(p.ay) || 1) * Math.abs(p.ay)
-                // Simplifies cleanly: if tail rotor(s) have total opposing torque capacity `oppCapY`, each opposing rotor gets `|indY| / oppCapY`!
-            }
-            // Exact proportional allocation across opposing actuators:
-            ffMix = 0
             if (indX > 1e-3 && p.ax < 0 && pot.negAX > 1e-4) ffMix += indX / pot.negAX
             else if (indX < -1e-3 && p.ax > 0 && pot.posAX > 1e-4) ffMix += (-indX) / pot.posAX
             if (indY > 1e-3 && p.ay < 0 && pot.negAY > 1e-4) ffMix += indY / pot.negAY
@@ -1062,6 +1057,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
     const vehicleContextValue = useMemo(() => ({
         body: vehicleRef,
+        bodyGroup: vehicleGroupRef,
         upAxis: upAxis,
         gravityDir: gravityDir,
         gravityMag: referenceGravityMag,
@@ -1088,7 +1084,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 ref={vehicleRef}
                 {...props}
             >
-                {children}
+                <group ref={vehicleGroupRef}>
+                    {children}
+                </group>
             </RigidBody>
         </VehicleContext.Provider>
     )

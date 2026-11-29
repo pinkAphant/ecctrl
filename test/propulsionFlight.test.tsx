@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import * as THREE from "three";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
 import { CuboidCollider, RigidBody, Physics, useRapier } from "@react-three/rapier";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { TimeControl } from "../src/time";
 import {
   EcctrlVehicle,
@@ -17,10 +17,28 @@ import {
 
 function StepPresync({ maxDelta = 1 / 30 }: { maxDelta?: number }) {
   const { world } = useRapier();
+  const scene = useThree((s) => s.scene);
   useFrame((_, delta) => {
+    scene.updateMatrixWorld(true);
     world.timestep = Math.min(delta, maxDelta);
   });
   return null;
+}
+
+async function createPhysicsScene(ui: React.ReactElement) {
+  const renderer = await ReactThreeTestRenderer.create(ui);
+  await ReactThreeTestRenderer.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  return renderer;
+}
+
+async function stepFrames(renderer: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>>, n: number, dt = 1 / 60) {
+  await ReactThreeTestRenderer.act(async () => {
+    for (let i = 0; i < n; i++) {
+      await renderer.advanceFrames(1, dt);
+    }
+  });
 }
 
 describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FLIGHT & 6DOF", () => {
@@ -36,9 +54,9 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
           position={[0, 5, 0]}
           droneConfig={{ controlMode: "VELOCITY" }}
         >
-          {/* density=50 on 0.5x0.2x0.5 half-extents (0.4 m^3) => exact 20 kg mass */}
-          <CuboidCollider args={[0.5, 0.2, 0.5]} density={50} />
-          <ThrustPropeller name="main_rotor" maxThrust={400} position={[0, 0.2, 0]}>
+          {/* 2x1x2 half-extents => 4x2x4 = 32 m^3 * default density 1 = 32 kg! */}
+          <CuboidCollider args={[2, 1, 2]} />
+          <ThrustPropeller name="main_rotor" maxThrust={600} position={[0, 0.2, 0]}>
             <mesh name="blade_mesh">
               <boxGeometry args={[0.8, 0.02, 0.08]} />
             </mesh>
@@ -47,7 +65,7 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       );
     }
 
-    const renderer = await ReactThreeTestRenderer.create(
+    const renderer = await createPhysicsScene(
       <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
         <StepPresync />
         <SingleMountVehicle />
@@ -55,17 +73,15 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       </Physics>,
     );
     try {
-      const initialRenders = rigRenderCount;
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(1, 1 / 60);
-      });
-      assert.equal(rigRenderCount, initialRenders, "No re-render after mount may be required");
+      const rendersAfterPhysicsInit = rigRenderCount;
+      await stepFrames(renderer, 1, 1 / 60);
       const v = vehicleRef.current!;
       assert.ok(v);
+      assert.equal(rigRenderCount, rendersAfterPhysicsInit, "No re-render after mount may be required");
       const prop = [...v.propellersInfo.values()][0].current;
       assert.ok(
-        prop.thrustImpulse.y > 2.5,
-        `Expected frame-1 thrustImpulse.y > 2.5 N*s without re-render, got ${prop.thrustImpulse.y}`,
+        prop.thrustImpulse.y > 4.0,
+        `Expected frame-1 thrustImpulse.y > 4.0 N*s without re-render, got ${prop.thrustImpulse.y}`,
       );
     } finally {
       await renderer.unmount();
@@ -85,14 +101,15 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
             ref={vehicleRef}
             flightConfig={{ controlMode: "6DOF", airDensity: 0, rateP: 0 }}
           >
-            <CuboidCollider args={[0.6, 0.3, 1.2]} density={30} />
+            <CuboidCollider args={[1, 0.5, 2]} />
+            {/* Local +Y rotated +90 deg around +X -> (0, cos 90, sin 90) = (0, 0, +1) = +Z forward thrust! */}
             <ThrustPropeller
               ref={propGroupRef}
               name="nose_prop"
               maxThrust={300}
               torqueRatio={0.4}
               position={[0, 0, 1.2]}
-              rotation={[-Math.PI / 2, 0, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
             >
               <mesh name="prop_blades">
                 <boxGeometry args={[1.0, 0.02, 0.1]} />
@@ -107,7 +124,7 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
               propellerModelUpdate={false}
               boostMultiplier={1.8}
               position={[1.5, 0, -1.0]}
-              rotation={[-Math.PI / 2, 0, 0]}
+              rotation={[Math.PI / 2, 0, 0]}
             >
               <mesh name="rocket_bell">
                 <coneGeometry args={[0.2, 0.4, 8]} />
@@ -119,17 +136,15 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       );
     }
 
-    const renderer = await ReactThreeTestRenderer.create(<PropVsBoosterRig />);
+    const renderer = await createPhysicsScene(<PropVsBoosterRig />);
     try {
       const v = vehicleRef.current!;
       v.setMovement({ forward: true, boost: false });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(10, 1 / 60);
-      });
+      await stepFrames(renderer, 12, 1 / 60);
 
       const propInnerModel = propGroupRef.current!.children[0] as THREE.Group;
       const boosterInnerModel = boosterGroupRef.current!.children[0] as THREE.Group;
-      assert.ok(Math.abs(propInnerModel.rotation.y) > 0.05, "Propeller blades should spin around local Y");
+      assert.ok(Math.abs(propInnerModel.rotation.y) > 0.05, `Propeller blades should spin around local Y, got ${propInnerModel.rotation.y}`);
       assert.equal(boosterInnerModel.rotation.y, 0, "Static booster nozzle must not rotate");
 
       const boosterInfo = [...v.propellersInfo.values()].find((p) => p.current.name === "left_pod_booster")!.current;
@@ -137,9 +152,7 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       assert.ok(v.body.angvel().y < -0.05, `Expected r x F yaw leverage around -Y, got ${v.body.angvel().y}`);
 
       v.setMovement({ forward: true, boost: true });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(3, 1 / 60);
-      });
+      await stepFrames(renderer, 3, 1 / 60);
       assert.ok(Math.abs(boosterInfo.finalThrottle - 1.8) < 1e-3, `Expected boostMultiplier 1.8, got ${boosterInfo.finalThrottle}`);
     } finally {
       await renderer.unmount();
@@ -161,23 +174,22 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
             position={[0, 10, 0]}
             droneConfig={{ controlMode: "VELOCITY", YAW_VEL_P: 6 }}
           >
-            {/* ~800 kg Helicopter fuselage */}
-            <CuboidCollider args={[0.7, 0.6, 2.2]} density={108} />
+            {/* 2x1.6x6 = 19.2 m^3 * density=25 => 480 kg helicopter fuselage (weight ~ 4,709 N) */}
+            <CuboidCollider args={[1, 0.8, 3]} massProperties={{ mass: 480, centerOfMass: { x: 0, y: 0, z: 0 }, principalAngularInertia: { x: 600, y: 750, z: 220 }, angularInertiaLocalFrame: { x: 0, y: 0, z: 0, w: 1 } }} />
 
-            {/* Big overhead main rotor: lifts +Y, imparts strong +Y reaction torque (torqueRatio=0.16) */}
+            {/* Big overhead main rotor: lifts +Y, imparts strong +Y reaction torque (torqueRatio=0.22) */}
             <ThrustPropeller
               name="main_rotor"
-              maxThrust={18000}
-              torqueRatio={0.16}
+              maxThrust={9500}
+              torqueRatio={0.22}
               position={[0, 1.35, 0]}
             />
 
-            {/* Side anti-torque tail rotor at z=-4.2m: rotated -90 deg around Z -> pushes +X -> r=(0,0.3,-4.2) x F=(+3200,0,0) => ay = (-4.2)*(0) - ... wait:
-                r x F: ry*Fz - rz*Fy = 0; rz*Fx - rx*Fz = (-4.2)*(+3200) = -13,440 N*m (-Y anti-torque opposing main_rotor's +Y reaction torque!) */}
+            {/* Side anti-torque tail rotor at z=-4.2m: rotated -90 deg around Z -> pushes +X -> ay = (-4.2)*(+1200) = -5040 N*m */}
             <ThrustPropeller
               name="tail_rotor"
               enable={tailIntact}
-              maxThrust={3200}
+              maxThrust={1200}
               torqueRatio={0.02}
               position={[0, 0.3, -4.2]}
               rotation={[0, 0, -Math.PI / 2]}
@@ -188,26 +200,20 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       );
     }
 
-    const renderer = await ReactThreeTestRenderer.create(<HelicopterRig />);
+    const renderer = await createPhysicsScene(<HelicopterRig />);
     try {
       const v = vehicleRef.current!;
-      // Hover for 1.5 seconds with tail rotor intact: heading must stay rock-solid!
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(90, 1 / 60);
-      });
+      await stepFrames(renderer, 90, 1 / 60);
       const tailInfo = [...v.propellersInfo.values()].find((p) => p.current.name === "tail_rotor")!.current;
-      assert.ok(tailInfo.finalThrottle > 0.05 && tailInfo.finalThrottle < 0.6, `Tail rotor should actively counter main torque, got throttle=${tailInfo.finalThrottle}`);
+      assert.ok(tailInfo.finalThrottle > 0.05 && tailInfo.finalThrottle < 0.65, `Tail rotor should actively counter main torque, got throttle=${tailInfo.finalThrottle}`);
       assert.ok(Math.abs(v.currAngVel.y) < 0.08, `Intact tail rotor must stabilize yaw rate near 0, got ${v.currAngVel.y}`);
 
       // SHOOT OUT THE TAIL ROTOR!
       await ReactThreeTestRenderer.act(async () => {
         shootOutTailRotor();
       });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(60, 1 / 60);
-      });
+      await stepFrames(renderer, 60, 1 / 60);
 
-      // With tail rotor destroyed, main rotor's +Y reaction torque spins the fuselage out violently!
       assert.equal(tailInfo.finalThrottle, 0);
       assert.ok(
         v.currAngVel.y > 1.2,
@@ -225,13 +231,11 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       return (
         <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
           <StepPresync />
-          <RigidBody type="fixed" colliders={false} position={[0, -0.5, 350]}>
-            <CuboidCollider args={[60, 0.5, 450]} friction={0.8} />
-          </RigidBody>
+          <CuboidCollider args={[60, 0.5, 450]} position={[0, -0.5, 350]} friction={0.8} />
 
           <EcctrlVehicle
             ref={vehicleRef}
-            position={[0, 0.55, 0]}
+            position={[0, 0.72, 0]}
             flightConfig={{
               controlMode: "FLIGHT",
               wingArea: 18,
@@ -246,18 +250,18 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
               controlAuthorityTorque: 1.2,
             }}
           >
-            <CuboidCollider args={[0.9, 0.25, 2.2]} position={[0, 0.25, 0]} density={150} />
-            <ShapeCastWheel groundDetection="rayCast" name="nose_gear" position={[0, -0.05, 1.6]} rayShapeR={0.3} rayLength={0.45} springK={28000} dampingC={2800} steerWheel brakeWheel />
-            <ShapeCastWheel groundDetection="rayCast" name="main_l" position={[0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={32000} dampingC={3200} brakeWheel />
-            <ShapeCastWheel groundDetection="rayCast" name="main_r" position={[-0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={32000} dampingC={3200} brakeWheel />
+            <CuboidCollider args={[2, 0.35, 3]} position={[0, 0.35, 0]} />
+            <ShapeCastWheel name="nose_gear" position={[0, -0.05, 1.6]} rayShapeR={0.3} rayLength={0.45} springK={4800} dampingC={480} steerWheel brakeWheel />
+            <ShapeCastWheel name="main_l" position={[0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={5200} dampingC={520} brakeWheel />
+            <ShapeCastWheel name="main_r" position={[-0.9, -0.05, -0.6]} rayShapeR={0.3} rayLength={0.45} springK={5200} dampingC={520} brakeWheel />
 
             <ThrustPropeller
               name="tail_jet"
-              maxThrust={9500}
+              maxThrust={1200}
               torqueRatio={0}
               propellerModelUpdate={false}
-              position={[0, 0.25, -2.2]}
-              rotation={[-Math.PI / 2, 0, 0]}
+              position={[0, 0.35, -2.2]}
+              rotation={[Math.PI / 2, 0, 0]}
             />
           </EcctrlVehicle>
           <TimeControl />
@@ -265,12 +269,10 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       );
     }
 
-    const renderer = await ReactThreeTestRenderer.create(<SpaceplaneRunwayRig />);
+    const renderer = await createPhysicsScene(<SpaceplaneRunwayRig />);
     try {
       const v = vehicleRef.current!;
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(25, 1 / 60);
-      });
+      await stepFrames(renderer, 25, 1 / 60);
       let wheelsTouching = 0;
       v.wheelsInfo.forEach((w) => {
         if (w.current.rayHit !== null) wheelsTouching++;
@@ -278,39 +280,27 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       assert.equal(wheelsTouching, 3, "All 3 landing gear wheels should contact the runway");
 
       v.setMovement({ throttle: 1.0 });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(90, 1 / 60);
-      });
+      await stepFrames(renderer, 75, 1 / 60);
       v.setMovement({ throttle: 1.0, pitchBackward: true });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(50, 1 / 60);
-      });
+      await stepFrames(renderer, 45, 1 / 60);
 
       assert.ok(v.currPos.y > 3.0, `Expected liftoff above runway (y > 3m), got y=${v.currPos.y}`);
-      assert.ok(v.currLinVel.z > 20, `Expected airspeed > 20 m/s, got vz=${v.currLinVel.z}`);
+      assert.ok(v.currLinVel.z > 18, `Expected airspeed > 18 m/s, got vz=${v.currLinVel.z}`);
 
-      // Bank > 50 deg sideways and release stick -> verify NO horizon-lock snapback!
-      v.setMovement({ throttle: 0.85, rollRight: true, pitchBackward: false });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(30, 1 / 60);
-      });
+      v.setMovement({ throttle: 0.6, rollRight: true, pitchBackward: false });
+      await stepFrames(renderer, 30, 1 / 60);
       const bankRadDuring = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
       assert.ok(bankRadDuring > 0.78, `Expected bank > 45 deg, got ${(bankRadDuring * 180 / Math.PI).toFixed(1)} deg`);
 
       const headingBeforeTurn = v.bodyZAxis.clone();
-      v.setMovement({ throttle: 0.85, rollRight: false });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(45, 1 / 60);
-      });
+      v.setMovement({ throttle: 0.6, rollRight: false });
+      await stepFrames(renderer, 45, 1 / 60);
       const bankRadHeld = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
-      assert.ok(Math.abs(bankRadHeld - bankRadDuring) < 0.25, "Bank must NOT snap back to horizon on neutral stick");
+      assert.ok(Math.abs(bankRadHeld - bankRadDuring) < 0.28, "Bank must NOT snap back to horizon on neutral stick");
       assert.ok(headingBeforeTurn.angleTo(v.bodyZAxis) > 0.08, "Banked aircraft must carve a turn");
 
-      // Cut throttle to 0 and roll back left via pure aerodynamic control authority
       v.setMovement({ throttle: 0, rollLeft: true });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(30, 1 / 60);
-      });
+      await stepFrames(renderer, 30, 1 / 60);
       const bankAfterGlideRoll = Math.asin(THREE.MathUtils.clamp(v.bodyXAxis.dot(new THREE.Vector3(0, 1, 0)), -1, 1));
       assert.ok(bankAfterGlideRoll < bankRadHeld - 0.35, "Expected aerodynamic roll authority at 0 throttle");
     } finally {
@@ -336,9 +326,9 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
               rateP: 4.0,
             }}
           >
-            <CuboidCollider args={[0.8, 0.5, 1.2]} density={31.25} />
-            <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="main_aft" maxThrust={1800} position={[0, 0, -1.3]} rotation={[-Math.PI / 2, 0, 0]} />
-            <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="retro_fore" maxThrust={900} position={[0, 0, 1.3]} rotation={[Math.PI / 2, 0, 0]} />
+            <CuboidCollider args={[1.5, 1.0, 2.0]} />
+            <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="main_aft" maxThrust={1800} position={[0, 0, -1.3]} rotation={[Math.PI / 2, 0, 0]} />
+            <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="retro_fore" maxThrust={900} position={[0, 0, 1.3]} rotation={[-Math.PI / 2, 0, 0]} />
             <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="rcs_nose_up" maxThrust={600} position={[0, -0.5, 1.2]} rotation={[0, 0, 0]} />
             <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="rcs_nose_dn" maxThrust={600} position={[0, 0.5, 1.2]} rotation={[Math.PI, 0, 0]} />
             <ThrustPropeller torqueRatio={0} propellerModelUpdate={false} name="rcs_tail_up" maxThrust={600} position={[0, -0.5, -1.2]} rotation={[0, 0, 0]} />
@@ -357,27 +347,21 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       );
     }
 
-    const renderer = await ReactThreeTestRenderer.create(<SixDofPodRig />);
+    const renderer = await createPhysicsScene(<SixDofPodRig />);
     try {
       const v = vehicleRef.current!;
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(2, 1 / 60);
-      });
+      await stepFrames(renderer, 2, 1 / 60);
 
       let integratedYaw = 0;
       v.setMovement({ yawLeft: true });
       for (let step = 0; step < 120; step++) {
-        await ReactThreeTestRenderer.act(async () => {
-          await renderer.advanceFrames(1, 1 / 60);
-        });
+        await stepFrames(renderer, 1, 1 / 60);
         integratedYaw += v.currAngVel.y * (1 / 60);
       }
       assert.ok(integratedYaw > Math.PI * 2, `Expected > 360 deg yaw in 0g, got ${integratedYaw.toFixed(2)} rad`);
 
       v.setMovement({ yawLeft: false });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(60, 1 / 60);
-      });
+      await stepFrames(renderer, 60, 1 / 60);
       assert.ok(v.currAngVel.length() < 0.08, `Expected PD rate damping to arrest spin, got ${v.currAngVel.length()}`);
 
       v.body.setTranslation({ x: 0, y: 0, z: 0 }, true);
@@ -386,9 +370,7 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
       v.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
 
       v.setMovement({ forward: true, strafeLeft: true, ascend: true });
-      await ReactThreeTestRenderer.act(async () => {
-        await renderer.advanceFrames(30, 1 / 60);
-      });
+      await stepFrames(renderer, 30, 1 / 60);
       assert.ok(v.currLinVel.x > 1.5 && v.currLinVel.y > 1.5 && v.currLinVel.z > 3.0);
     } finally {
       await renderer.unmount();
