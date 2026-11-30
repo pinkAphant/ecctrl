@@ -96,6 +96,20 @@ const DEFAULT_FLIGHT_CONFIG = {
     linearDamping6DOF: 0.0,
 }
 
+/** Models main-rotor cyclic as body pitch/roll torque; shaft yaw remains with the tail rotor. */
+export function singleMainRotorCyclicImpulse(
+    torqueBody: Readonly<{ x: number; y: number; z: number }>,
+    principalInertia: Readonly<{ x: number; y: number; z: number }>,
+    dt: number,
+    out: THREE.Vector3,
+): THREE.Vector3 {
+    return out.set(
+        torqueBody.x * principalInertia.x * dt,
+        0,
+        torqueBody.z * principalInertia.z * dt,
+    )
+}
+
 const getDriveRatio = (gearRatios: number[], gearIndex: number, finalDriveRatio: number) => (gearRatios[gearIndex] ?? gearRatios[0] ?? 0) * finalDriveRatio
 const getMaxWheelAngVel = (engineMaxRPM: number, driveRatio: number) => driveRatio !== 0 ? (engineMaxRPM / driveRatio) * (2 * Math.PI / 60) : 0
 
@@ -231,6 +245,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const aeroWorldPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const aeroCtrlTorqueBody = useRef<THREE.Vector3>(new THREE.Vector3())
     const aeroCtrlTorqueWorld = useRef<THREE.Vector3>(new THREE.Vector3())
+    const cyclicTorqueBody = useRef<THREE.Vector3>(new THREE.Vector3())
+    const cyclicTorqueWorld = useRef<THREE.Vector3>(new THREE.Vector3())
     const bodyLinVel = useRef<THREE.Vector3>(new THREE.Vector3())
     const bodyAngVel = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldThrustDir = useRef<THREE.Vector3>(new THREE.Vector3())
@@ -952,11 +968,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 pdMix = 0
             } else if (!isFlightOr6Dof && liftRotorCountGuess <= 1) {
                 if (isLiftRotor) {
-                    // Single main overhead rotor (`liftRotorCountGuess === 1`): controls collective lift + cyclic pitch/roll,
-                    // NEVER throttling down to zero to oppose its own shaft torque when the tail rotor is shot out!
-                    pdMix =
-                        (torqueBody.current.x * p.ax) / (pot.sumAX || 1) +
-                        (torqueBody.current.z * p.az) / (pot.sumAZ || 1)
+                    // Collective stays independent of cyclic. A centered rotor has no lateral lever,
+                    // so its pitch/roll torque is applied explicitly after throttle allocation.
+                    pdMix = 0
                 } else {
                     // Dedicated anti-torque tail rotor (`ly ~ 0`): `torqueBody.y` is yaw rate error * YAW_VEL_P,
                     // scaled cleanly onto `p.ay` without lifting-rotor pitch/roll cross-talk (`p.ax`, `p.az`) zeroing it out!
@@ -988,6 +1002,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             }
         }
 
+        const hasSingleMainRotor = activeAirMode !== "WATER" && !isFlightOr6Dof && liftRotorCountGuess === 1
+        const cyclicDemandSq = torqueBody.current.x * torqueBody.current.x + torqueBody.current.z * torqueBody.current.z
         if (body.isSleeping()) {
             let shouldWake = false
             let i = 0
@@ -1002,11 +1018,17 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                     break
                 }
             }
-            if (!shouldWake && isFlightOr6Dof && torqueBody.current.lengthSq() > 1e-5) {
+            if (!shouldWake && ((isFlightOr6Dof && torqueBody.current.lengthSq() > 1e-5) || (hasSingleMainRotor && cyclicDemandSq > 1e-5))) {
                 shouldWake = true
             }
             if (!shouldWake) return
             body.wakeUp()
+        }
+
+        if (hasSingleMainRotor && cyclicDemandSq > 1e-10) {
+            singleMainRotorCyclicImpulse(torqueBody.current, body.principalInertia(), world.timestep, cyclicTorqueBody.current)
+            cyclicTorqueWorld.current.copy(cyclicTorqueBody.current).applyQuaternion(vehicleQuat.current)
+            body.applyTorqueImpulse(cyclicTorqueWorld.current, false)
         }
 
         let k = 0

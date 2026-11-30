@@ -14,6 +14,7 @@ import {
   ThrustPropeller,
   type EcctrlVehicleHandle,
 } from "../src/vehicle";
+import * as vehicleMath from "../src/vehicles/EcctrlVehicle";
 
 function StepPresync({ maxDelta = 1 / 30 }: { maxDelta?: number }) {
   const { world } = useRapier();
@@ -219,6 +220,47 @@ describe("@pinkaphant/ecctrl 2.0.4-beta.6 propulsion, helicopter anti-torque, FL
         v.currAngVel.y > 1.2,
         `Expected helicopter to spin out violently around +Y when tail rotor is shot out, got angVel.y=${v.currAngVel.y}`,
       );
+    } finally {
+      await renderer.unmount();
+    }
+  });
+
+  it("single-main-rotor cyclic math produces pitch and roll without yaw coupling", () => {
+    const cyclic = (vehicleMath as unknown as {
+      singleMainRotorCyclicImpulse?: (
+        torque: THREE.Vector3,
+        inertia: THREE.Vector3,
+        dt: number,
+        out: THREE.Vector3,
+      ) => THREE.Vector3;
+    }).singleMainRotorCyclicImpulse;
+    assert.equal(typeof cyclic, "function", "centered main rotors need an explicit cyclic torque path");
+    const out = cyclic!(new THREE.Vector3(2, 7, -3), new THREE.Vector3(400, 500, 600), 1 / 60, new THREE.Vector3());
+    assert.ok(Math.abs(out.x - 2 * 400 / 60) < 1e-9);
+    assert.equal(out.y, 0, "cyclic must not bypass the tail-rotor yaw path");
+    assert.ok(Math.abs(out.z - -3 * 600 / 60) < 1e-9);
+  });
+
+  it("Gate 2C: a centered helicopter main rotor rolls physically without introducing yaw", async () => {
+    const vehicleRef: React.RefObject<EcctrlVehicleHandle | null> = { current: null };
+    const renderer = await createPhysicsScene(
+      <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
+        <StepPresync />
+        <EcctrlVehicle ref={vehicleRef} position={[0, 10, 0]} droneConfig={{ controlMode: "VELOCITY", YAW_VEL_P: 6 }}>
+          <CuboidCollider args={[1, 0.8, 3]} density={25} />
+          <ThrustPropeller name="main_rotor" maxThrust={9500} torqueRatio={0.35} position={[0, 1.35, 0]} />
+          <ThrustPropeller name="tail_rotor" maxThrust={1400} torqueRatio={0.02} position={[0, 0.3, -4.2]} rotation={[0, 0, -Math.PI / 2]} />
+        </EcctrlVehicle>
+        <TimeControl />
+      </Physics>,
+    );
+    try {
+      const v = vehicleRef.current!;
+      await stepFrames(renderer, 10, 1 / 60);
+      v.setMovement({ rollRight: true });
+      await stepFrames(renderer, 24, 1 / 60);
+      assert.ok(v.currAngVel.z > 0.1, `roll input must create physical roll rate, got ${v.currAngVel.z}`);
+      assert.ok(Math.abs(v.currAngVel.y) < 0.12, `cyclic roll must not couple into yaw, got ${v.currAngVel.y}`);
     } finally {
       await renderer.unmount();
     }
