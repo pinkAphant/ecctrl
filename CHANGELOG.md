@@ -2,6 +2,16 @@
 
 Notable changes to Ecctrl are documented here.
 
+## 2.0.4-beta.8 - 2026-11-30
+
+- Prevented WATER translation from activating opposing nozzles through aircraft anti-torque feed-forward. Forward boost and capped reverse now operate independently while buoyancy owns pitch and roll.
+- Pinned the development Rapier runtime to 0.19.2 so React Rapier and Ecctrl share one collider type identity.
+
+## 2.0.4-beta.7 - 2026-11-30
+
+- Added WATER control with dry-gated analog thrust, submerged steering, 30 percent reverse, and forward-only boost.
+- Added `WaterConfigType`, `WaterState`, and `EcctrlVehicleHandle.setWaterState`.
+
 ## 2.0.4-beta.6 - 2026-11-28
 
 - Fixed `ThrustPropeller` render-time `vehicleValue.body.current === null` mount bug by reading `vehicleValue.body.current` inside `useFrame` (matching `ShapeCastWheel`) and defaulting `debug = false`.

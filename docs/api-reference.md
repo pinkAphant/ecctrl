@@ -1047,4 +1047,4 @@ useFrame(() => {
 
 ## Version Notes
 
-This document targets `@pinkaphant/ecctrl@2.0.4-beta.7` (pass `name="..."` rather than `id` on `<ShapeCastWheel>` and `<ThrustPropeller>`). Beta.7 adds `WATER` control, `WaterConfigType`, and `setWaterState` while preserving the beta.6 car, drone, flight, and 6DOF APIs.
+This document targets `@pinkaphant/ecctrl@2.0.4-beta.8` (pass `name="..."` rather than `id` on `<ShapeCastWheel>` and `<ThrustPropeller>`). Beta.7 adds `WATER` control, `WaterConfigType`, and `setWaterState` while preserving the beta.6 car, drone, flight, and 6DOF APIs. Beta.8 prevents aircraft anti-torque feed-forward from firing opposing water nozzles; hull buoyancy remains responsible for pitch and roll.
