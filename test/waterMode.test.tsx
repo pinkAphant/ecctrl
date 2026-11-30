@@ -113,3 +113,39 @@ describe("Ecctrl WATER controls", () => {
     }
   });
 });
+
+
+describe("WATER mixer pitch freedom", () => {
+  it("does not fire the opposite nozzle to cancel translational pitch torque", async () => {
+    const vehicleRef: React.RefObject<EcctrlVehicleHandle | null> = { current: null };
+    const renderer = await ReactThreeTestRenderer.create(
+      <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
+        <StepPresync />
+        <EcctrlVehicle ref={vehicleRef} waterConfig={config}>
+          <CuboidCollider args={[0.7, 0.3, 1.6]} />
+          <ThrustPropeller name="forward" maxThrust={1000} torqueRatio={0} boostMultiplier={1.8} position={[0, -0.2, -1.5]} rotation={[Math.PI / 2, 0, 0]} />
+          <ThrustPropeller name="reverse" maxThrust={1000} torqueRatio={0} position={[0, -0.2, -1.5]} rotation={[-Math.PI / 2, 0, 0]} />
+        </EcctrlVehicle>
+        <TimeControl />
+      </Physics>,
+    );
+    await ReactThreeTestRenderer.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    try {
+      const vehicle = vehicleRef.current!;
+      vehicle.setWaterState({ submergedFraction: 1, nozzleSubmerged: 1 });
+      vehicle.setMovement({ throttle: 1, boost: true });
+      await stepFrames(renderer, 4);
+      const props = [...vehicle.propellersInfo.values()].map((entry) => entry.current);
+      const forward = props.find((prop) => prop.name === "forward")!;
+      const reverse = props.find((prop) => prop.name === "reverse")!;
+      assert.ok(forward.finalThrottle > 1.7);
+      assert.equal(reverse.finalThrottle, 0, "reverse nozzle must not fight forward propulsion");
+      vehicle.setMovement({ throttle: -1, boost: true });
+      await stepFrames(renderer, 4);
+      assert.equal(forward.finalThrottle, 0, "forward nozzle must be closed in reverse");
+      assert.ok(Math.abs(reverse.finalThrottle - 0.3) < 1e-5);
+    } finally {
+      await renderer.unmount();
+    }
+  });
+});

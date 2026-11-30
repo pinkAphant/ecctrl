@@ -932,14 +932,17 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             }
             const base = baseBuf[j]
 
-            // Exact proportional anti-torque feed-forward across opposing actuators:
+            // Aircraft cancel induced torque with opposing actuators. Watercraft leave pitch and roll
+            // free for buoyancy; using the reverse nozzle as an attitude actuator fights propulsion.
             let ffMix = 0
-            if (indX > 1e-3 && p.ax < 0 && pot.negAX > 1e-4) ffMix += indX / pot.negAX
-            else if (indX < -1e-3 && p.ax > 0 && pot.posAX > 1e-4) ffMix += (-indX) / pot.posAX
-            if (indY > 1e-3 && p.ay < 0 && pot.negAY > 1e-4) ffMix += indY / pot.negAY
-            else if (indY < -1e-3 && p.ay > 0 && pot.posAY > 1e-4) ffMix += (-indY) / pot.posAY
-            if (indZ > 1e-3 && p.az < 0 && pot.negAZ > 1e-4) ffMix += indZ / pot.negAZ
-            else if (indZ < -1e-3 && p.az > 0 && pot.posAZ > 1e-4) ffMix += (-indZ) / pot.posAZ
+            if (activeAirMode !== "WATER") {
+                if (indX > 1e-3 && p.ax < 0 && pot.negAX > 1e-4) ffMix += indX / pot.negAX
+                else if (indX < -1e-3 && p.ax > 0 && pot.posAX > 1e-4) ffMix += (-indX) / pot.posAX
+                if (indY > 1e-3 && p.ay < 0 && pot.negAY > 1e-4) ffMix += indY / pot.negAY
+                else if (indY < -1e-3 && p.ay > 0 && pot.posAY > 1e-4) ffMix += (-indY) / pot.posAY
+                if (indZ > 1e-3 && p.az < 0 && pot.negAZ > 1e-4) ffMix += indZ / pot.negAZ
+                else if (indZ < -1e-3 && p.az > 0 && pot.posAZ > 1e-4) ffMix += (-indZ) / pot.posAZ
+            }
 
             const isLiftRotor = p.ly > (p.maxThrust || 1) * 0.5
             let pdMix: number
