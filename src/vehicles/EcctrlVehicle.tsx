@@ -177,6 +177,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const setWaterState = useCallback((state: WaterState) => {
         waterState.current.submergedFraction = Math.max(0, Math.min(1, state.submergedFraction))
         waterState.current.nozzleSubmerged = Math.max(0, Math.min(1, state.nozzleSubmerged ?? state.submergedFraction))
+        waterState.current.nozzleSubmergedByName = state.nozzleSubmergedByName
     }, [])
 
     /**
@@ -924,8 +925,12 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             else if (dx < 0 && p.lx < 0) base += (-dx) * (-p.lx / maxT)
             if (dy > 0 && p.ly > 0) base += dy * (p.ly / maxT)
             else if (dy < 0 && p.ly < 0) base += (-dy) * (-p.ly / maxT)
-            if (dz > 0 && p.lz > 0) base += dz * (p.lz / maxT)
-            else if (dz < 0 && p.lz < 0) base += (-dz) * (-p.lz / maxT)
+            const localSubmersion = p.name === undefined ? undefined : waterState.current.nozzleSubmergedByName?.[p.name]
+            const propDz = activeAirMode === "WATER" && localSubmersion !== undefined
+                ? (input.brake ? 0 : waterThrottle(input, localSubmersion, waterControlConfig))
+                : dz
+            if (propDz > 0 && p.lz > 0) base += propDz * (p.lz / maxT)
+            else if (propDz < 0 && p.lz < 0) base += (-propDz) * (-p.lz / maxT)
 
             base = clamp(base, 0, 1)
             baseBuf[idx++] = base
@@ -1066,7 +1071,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 }
             }
         })
-    }, [activeAirMode, world])
+    }, [activeAirMode, waterControlConfig, world])
 
     const applyAirDrag = useCallback((body: RapierRigidBody) => {
         if (droneControlConfig.airDragFactor <= 0 || body.isSleeping()) return

@@ -112,6 +112,41 @@ describe("Ecctrl WATER controls", () => {
       await renderer.unmount();
     }
   });
+
+  it("gates each named forward nozzle by its own submersion", async () => {
+    const vehicleRef: React.RefObject<EcctrlVehicleHandle | null> = { current: null };
+    const renderer = await ReactThreeTestRenderer.create(
+      <Physics paused timeStep="vary" gravity={[0, -9.81, 0]}>
+        <StepPresync />
+        <EcctrlVehicle ref={vehicleRef} waterConfig={config}>
+          <CuboidCollider args={[0.7, 0.3, 1.6]} />
+          <ThrustPropeller name="forward-port" maxThrust={1000} torqueRatio={0} position={[-0.65, -0.2, -1.5]} rotation={[Math.PI / 2, 0, 0]} />
+          <ThrustPropeller name="forward-starboard" maxThrust={1000} torqueRatio={0} position={[0.65, -0.2, -1.5]} rotation={[Math.PI / 2, 0, 0]} />
+        </EcctrlVehicle>
+        <TimeControl />
+      </Physics>,
+    );
+    await ReactThreeTestRenderer.act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    try {
+      const vehicle = vehicleRef.current!;
+      vehicle.setWaterState({
+        submergedFraction: 1,
+        nozzleSubmerged: 1,
+        nozzleSubmergedByName: { "forward-port": 1, "forward-starboard": 0 },
+      });
+      vehicle.setMovement({ throttle: 1 });
+      await stepFrames(renderer, 4);
+      const props = [...vehicle.propellersInfo.values()].map((entry) => entry.current);
+      const port = props.find((prop) => prop.name === "forward-port")!;
+      const starboard = props.find((prop) => prop.name === "forward-starboard")!;
+      assert.ok(Math.abs(port.finalThrottle - 1) < 1e-5);
+      assert.ok(port.thrustImpulse.length() > 0, "wet nozzle must thrust");
+      assert.equal(starboard.finalThrottle, 0, "dry twin must remain closed");
+      assert.equal(starboard.thrustImpulse.length(), 0, "dry twin must not apply impulse");
+    } finally {
+      await renderer.unmount();
+    }
+  });
 });
 
 

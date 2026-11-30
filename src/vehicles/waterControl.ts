@@ -20,6 +20,8 @@ export interface WaterState {
     submergedFraction: number
     /** Propulsion nozzle submerged fraction. Defaults to submergedFraction. */
     nozzleSubmerged?: number
+    /** Per-propeller submersion, keyed by ThrustPropeller name. Missing names use nozzleSubmerged. */
+    nozzleSubmergedByName?: Readonly<Record<string, number>>
 }
 
 export const DEFAULT_WATER_CONFIG: WaterConfigType = {
