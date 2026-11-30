@@ -2,6 +2,10 @@
 
 Notable changes to Ecctrl are documented here.
 
+## 2.0.4-beta.9 - 2026-11-30
+
+- Removed attitude PD from WATER nozzle allocation because yaw is already applied as direct physical torque. Steering while reversing can no longer exceed the reverse cap or open the forward nozzle.
+
 ## 2.0.4-beta.8 - 2026-11-30
 
 - Prevented WATER translation from activating opposing nozzles through aircraft anti-torque feed-forward. Forward boost and capped reverse now operate independently while buoyancy owns pitch and roll.
