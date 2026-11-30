@@ -18,9 +18,16 @@ import { bakeCurveLUT, type CurveData } from "../curves/CurveLUT";
 import type { ReadonlyVehicleInput, VehicleInput } from "./types";
 import type { DriveWheelConfigType, SteerWheelConfigType, WheelInfoType } from "./components/ShapeCastWheel";
 import type { PropellerInfoType } from "./components/ThrustPropeller";
+import {
+    DEFAULT_WATER_CONFIG,
+    waterThrottle,
+    waterYawRate,
+    type WaterConfigType,
+    type WaterState,
+} from "./waterControl"
 
 type TransmissionMode = "auto" | "manual"
-export type DroneControlMode = "VELOCITY" | "POSITION" | "FLIGHT" | "6DOF"
+export type DroneControlMode = "VELOCITY" | "POSITION" | "FLIGHT" | "6DOF" | "WATER"
 
 const DEFAULT_CAR_CONFIG = {
     controlMode: "VELOCITY", // "VELOCITY"|"POSITION"
@@ -131,6 +138,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     droneConfig = {},
     // Flight / 6DOF control setups
     flightConfig = {},
+    // Watercraft control setups
+    waterConfig = {},
     // Gravity setups
     enableCustomGravity = false,
     gravityDirLerpSpeed = 6,
@@ -148,7 +157,13 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const carControlConfig = useMemo(() => ({ ...DEFAULT_CAR_CONFIG, ...carConfig }), [carConfig])
     const droneControlConfig = useMemo(() => ({ ...DEFAULT_DRONE_CONFIG, ...droneConfig }), [droneConfig])
     const flightControlConfig = useMemo(() => ({ ...DEFAULT_FLIGHT_CONFIG, ...flightConfig }), [flightConfig])
-    const activeAirMode: DroneControlMode = flightControlConfig.controlMode ?? droneControlConfig.controlMode
+    const waterControlConfig = useMemo(() => ({ ...DEFAULT_WATER_CONFIG, ...waterConfig }), [waterConfig])
+    const activeAirMode: DroneControlMode = flightControlConfig.controlMode ?? (Object.keys(waterConfig).length > 0 ? "WATER" : droneControlConfig.controlMode)
+    const waterState = useRef<WaterState>({ submergedFraction: 0, nozzleSubmerged: 0 })
+    const setWaterState = useCallback((state: WaterState) => {
+        waterState.current.submergedFraction = Math.max(0, Math.min(1, state.submergedFraction))
+        waterState.current.nozzleSubmerged = Math.max(0, Math.min(1, state.nozzleSubmerged ?? state.submergedFraction))
+    }, [])
 
     /**
      * Car controller preset
@@ -423,7 +438,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         setMovement,
         setTarget,
         setGear,
-    }), [setGear, setMovement, setTarget]);
+        setWaterState,
+    }), [setGear, setMovement, setTarget, setWaterState]);
 
     /**
      * Update vehicle info function
@@ -643,6 +659,25 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         torqueBody.current.copy(torqueWorld.current).applyQuaternion(vehicleInvertQuat.current);
     }, [droneControlConfig, maxTiltTan]);
 
+    const waterModeControl = useCallback((input: VehicleInput, body: RapierRigidBody) => {
+        const state = waterState.current
+        const nozzleSubmerged = state.nozzleSubmerged ?? state.submergedFraction
+        const forward = input.brake ? 0 : waterThrottle(input, nozzleSubmerged, waterControlConfig)
+        hoverThrottle.current = 0
+        flightThrottle.current = forward
+        transDemandBody.current.set(0, 0, forward)
+
+        // Only yaw is controlled. Pitch and roll remain entirely governed by the water solver and rigid body.
+        const currentYawRate = vehicleAngVel.current.dot(upAxis.current)
+        const yawAcceleration = waterYawRate(input, currentYawRate, state.submergedFraction, waterControlConfig) * waterControlConfig.yawResponse
+        torqueBody.current.set(0, yawAcceleration, 0)
+        if (Math.abs(yawAcceleration) > 1e-5 && !body.isSleeping()) {
+            const inertia = body.principalInertia()
+            torqueWorld.current.copy(vehicleYAxis.current).multiplyScalar(inertia.y * yawAcceleration * world.timestep)
+            body.applyTorqueImpulse(torqueWorld.current, false)
+        }
+    }, [waterControlConfig, world])
+
     const flightModeControl = useCallback((input: VehicleInput, body: RapierRigidBody) => {
         const dt = world.timestep
         if (input.throttle !== undefined) {
@@ -842,7 +877,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      */
     const applyMixerImpulse = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
         const isFlightOr6Dof = activeAirMode === "FLIGHT" || activeAirMode === "6DOF"
-        const boostActive = Boolean(input.boost)
+        const boostActive = Boolean(input.boost) && (activeAirMode !== "WATER" || transDemandBody.current.z > 0)
         const pot = propellerPotential.current
 
         const baseBuf = baseThrottleBuf.current
@@ -1052,6 +1087,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 sixDofModeControl(input, body);
                 applyMixerImpulse(propellers, body, input);
                 break;
+            case "WATER":
+                waterModeControl(input, body);
+                applyMixerImpulse(propellers, body, input);
+                break;
         }
     }, [
         activeAirMode,
@@ -1063,6 +1102,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         sixDofModeControl,
         syncAllPropellers,
         velocityBasedDroneControl,
+        waterModeControl,
     ]);
 
     useFrame(() => {
@@ -1193,6 +1233,8 @@ export interface EcctrlVehicleProps extends RigidBodyProps {
     droneConfig?: Partial<DroneConfigType>
     // Flight / 6DOF control setups
     flightConfig?: Partial<FlightConfigType>
+    // Watercraft control setups. Supplying this selects WATER unless flightConfig overrides it.
+    waterConfig?: Partial<WaterConfigType>
     // Gravity setups
     enableCustomGravity?: boolean
     gravityDirLerpSpeed?: number
@@ -1224,4 +1266,5 @@ export interface EcctrlVehicleHandle {
     setMovement: (state: VehicleInput) => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void
     setGear: (gearIndex: number) => void
+    setWaterState: (state: WaterState) => void
 }

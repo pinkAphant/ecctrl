@@ -33,3 +33,11 @@ export type {
 } from "./vehicles/components/ThrustPropeller";
 
 export type { ReadonlyVehicleInput, VehicleInput } from "./vehicles/types";
+
+export {
+  DEFAULT_WATER_CONFIG,
+  submersionGate,
+  waterThrottle,
+  waterYawRate,
+} from "./vehicles/waterControl";
+export type { WaterConfigType, WaterState } from "./vehicles/waterControl";
