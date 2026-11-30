@@ -123,8 +123,8 @@ describe("WATER mixer pitch freedom", () => {
         <StepPresync />
         <EcctrlVehicle ref={vehicleRef} waterConfig={config}>
           <CuboidCollider args={[0.7, 0.3, 1.6]} />
-          <ThrustPropeller name="forward" maxThrust={1000} torqueRatio={0} boostMultiplier={1.8} position={[0, -0.2, -1.5]} rotation={[Math.PI / 2, 0, 0]} />
-          <ThrustPropeller name="reverse" maxThrust={1000} torqueRatio={0} position={[0, -0.2, -1.5]} rotation={[-Math.PI / 2, 0, 0]} />
+          <ThrustPropeller name="forward" maxThrust={1000} torqueRatio={0} boostMultiplier={1.8} position={[0.01, -0.2, -1.5]} rotation={[Math.PI / 2, 0, 0]} />
+          <ThrustPropeller name="reverse" maxThrust={1000} torqueRatio={0} position={[0.01, -0.2, -1.5]} rotation={[-Math.PI / 2, 0, 0]} />
         </EcctrlVehicle>
         <TimeControl />
       </Physics>,
@@ -140,7 +140,7 @@ describe("WATER mixer pitch freedom", () => {
       const reverse = props.find((prop) => prop.name === "reverse")!;
       assert.ok(forward.finalThrottle > 1.7);
       assert.equal(reverse.finalThrottle, 0, "reverse nozzle must not fight forward propulsion");
-      vehicle.setMovement({ throttle: -1, boost: true });
+      vehicle.setMovement({ throttle: -1, boost: true, steerLeft: true });
       await stepFrames(renderer, 4);
       assert.equal(forward.finalThrottle, 0, "forward nozzle must be closed in reverse");
       assert.ok(Math.abs(reverse.finalThrottle - 0.3) < 1e-5);

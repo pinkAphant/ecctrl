@@ -946,7 +946,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             const isLiftRotor = p.ly > (p.maxThrust || 1) * 0.5
             let pdMix: number
-            if (!isFlightOr6Dof && liftRotorCountGuess <= 1) {
+            if (activeAirMode === "WATER") {
+                // Yaw is already applied as a physical torque by waterModeControl. No nozzle has
+                // meaningful attitude PD authority merely because its leverage sign is nonzero.
+                pdMix = 0
+            } else if (!isFlightOr6Dof && liftRotorCountGuess <= 1) {
                 if (isLiftRotor) {
                     // Single main overhead rotor (`liftRotorCountGuess === 1`): controls collective lift + cyclic pitch/roll,
                     // NEVER throttling down to zero to oppose its own shaft torque when the tail rotor is shot out!
