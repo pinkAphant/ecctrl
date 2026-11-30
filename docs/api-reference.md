@@ -353,6 +353,31 @@ Defaults:
 | `HORIZ_VEL_P` | `number` | `1` | Horizontal velocity gain. |
 | `VERT_VEL_P` | `number` | `2` | Vertical velocity gain. |
 
+### WaterConfigType and WATER mode
+
+Pass `waterConfig` to `EcctrlVehicle` to select `WATER` control. An explicit `flightConfig.controlMode` still takes precedence, so existing flight rigs are unchanged. Water mode uses the same `ThrustPropeller` registration and `boostMultiplier` path as drone and flight control, but does not synthesize pitch or roll corrections.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `maxYawRate` | `number` | `1.5` | Maximum commanded yaw rate in radians per second. |
+| `yawResponse` | `number` | `4` | Physical yaw-rate error gain. |
+| `reverseThrustScale` | `number` | `0.3` | Reverse demand scale relative to forward thrust. |
+| `minSubmersion` | `number` | `0.02` | Nozzle fraction at or below which thrust is zero. |
+| `fullSubmersion` | `number` | `0.08` | Nozzle fraction at or above which thrust is unrestricted. |
+| `steeringSubmersion` | `number` | `0.02` | Hull fraction at or below which steering is disabled; above it, authority scales with hull submersion. |
+
+Use a forward propeller rotated `[Math.PI / 2, 0, 0]` for local `+Z` thrust. For reverse, register a second propeller at the nozzle rotated `[-Math.PI / 2, 0, 0]`; water mode allocates negative throttle only to the reverse-facing unit and never boosts reverse.
+
+`input.throttle` accepts a signed analog value. Digital `forward` / `backward` and `throttleUp` / `throttleDown` are also accepted. `steerLeft` / `steerRight` command yaw; `brake` zeroes thrust. Water state defaults to dry and must be updated from the buoyancy solver:
+
+```tsx
+vehicle.current?.setWaterState({
+  submergedFraction: controller.stats.submergedFraction,
+  nozzleSubmerged: measuredNozzleFraction,
+});
+vehicle.current?.setMovement({ throttle: 0.8, steerLeft: true, boost: true });
+```
+
 ### EcctrlVehicleHandle
 
 | Field | Type | Description |
@@ -384,6 +409,7 @@ Methods:
 | `setMovement` | `(state: VehicleInput) => void` | Partially updates vehicle input. |
 | `setTarget` | `(pos?: THREE.Vector3, dir?: THREE.Vector3) => void` | Updates position-mode target position and/or heading. |
 | `setGear` | `(gearIndex: number) => void` | Sets manual gear index. Index is clamped to the available gear range. |
+| `setWaterState` | `(state: WaterState) => void` | Updates hull and nozzle submersion fractions for WATER control. Both values are clamped to `[0, 1]`; the default is dry. |
 
 ### WheelsInfoType And PropellersInfoType
 
@@ -1021,4 +1047,4 @@ useFrame(() => {
 
 ## Version Notes
 
-This document targets `@pinkaphant/ecctrl@2.0.4-beta.5` (pass `name="..."` rather than `id` on `<ShapeCastWheel>` and `<ThrustPropeller>`).
+This document targets `@pinkaphant/ecctrl@2.0.4-beta.7` (pass `name="..."` rather than `id` on `<ShapeCastWheel>` and `<ThrustPropeller>`). Beta.7 adds `WATER` control, `WaterConfigType`, and `setWaterState` while preserving the beta.6 car, drone, flight, and 6DOF APIs.
