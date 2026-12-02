@@ -780,11 +780,18 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         desiredLngImpulse.current = slipDiff * effectiveInertia.current / (rayShapeR * rayShapeR)
         desiredLatImpulse.current = latContactVel * (wheelSupportForceMag.current / gravityMag)
 
-        // Clamp the desired friction impulse within the friction ellipse
-        const ellipseUsage = Math.sqrt(desiredLngImpulse.current / maxLngImp * desiredLngImpulse.current / maxLngImp + desiredLatImpulse.current / maxLatImp * desiredLatImpulse.current / maxLatImp);
-        if (ellipseUsage > 1.0) {
-            desiredLngImpulse.current /= ellipseUsage;
-            desiredLatImpulse.current /= ellipseUsage;
+        // Clamp the desired friction impulse within the friction ellipse (guard maxLngImp/maxLatImp === 0 to prevent 0/0 NaN!)
+        if (maxLngImp <= 1e-9 || maxLatImp <= 1e-9) {
+            if (maxLngImp <= 1e-9) desiredLngImpulse.current = 0;
+            if (maxLatImp <= 1e-9) desiredLatImpulse.current = 0;
+        } else {
+            const normLng = desiredLngImpulse.current / maxLngImp;
+            const normLat = desiredLatImpulse.current / maxLatImp;
+            const ellipseUsage = Math.hypot(normLng, normLat);
+            if (ellipseUsage > 1.0) {
+                desiredLngImpulse.current /= ellipseUsage;
+                desiredLatImpulse.current /= ellipseUsage;
+            }
         }
 
         // Keep low-speed tires responsive while still allowing speed-based relaxation.
@@ -928,6 +935,9 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Update wheel steering angle based on input
         steeringWheel()
 
+        // Compute relative ray hit point velocity first, so suspension damping uses this frame's velocity
+        computeRelativeVelocity()
+
         // Update ray hit info and compute floating impulse
         floatVehicle(vehicleBody)
 
@@ -939,9 +949,6 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
 
         // Apply opposite tire friction to standing object
         applyFricitonOnStandCollider()
-
-        // Compute relative ray hit point velocity (with/without moving object)
-        computeRelativeVelocity()
 
         // Compute contact point friction coefficient
         computeContactFriction()

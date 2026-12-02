@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/ecctrl",
-  "version": "2.0.4-beta.9",
+  "version": "2.0.4-beta.10",
   "author": "Erdong Chen",
   "license": "MIT",
   "description": "A physics-driven character, vehicle, and custom-gravity controller toolkit for React Three Fiber and Rapier.",
