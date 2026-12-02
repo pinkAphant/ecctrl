@@ -277,11 +277,15 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      */
     const gravityField = useCustomGravity((state) => state.gravityField)
     const applyGravityField = useCustomGravity((state) => state.applyGravityField)
-    const upAxis = useRef<THREE.Vector3>(new THREE.Vector3());
-    const referenceGravity = useRef<THREE.Vector3>(new THREE.Vector3());
-    const referenceGravityMag = useRef<number>(0);
-    const referenceGravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
-    const gravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
+    const upAxis = useRef<THREE.Vector3>(new THREE.Vector3(0, 1, 0));
+    const referenceGravity = useRef<THREE.Vector3>(new THREE.Vector3(world.gravity.x, world.gravity.y, world.gravity.z));
+    const referenceGravityMag = useRef<number>(Math.hypot(world.gravity.x, world.gravity.y, world.gravity.z));
+    const referenceGravityDir = useRef<THREE.Vector3>(
+        referenceGravityMag.current > 1e-6
+            ? new THREE.Vector3(world.gravity.x, world.gravity.y, world.gravity.z).normalize()
+            : new THREE.Vector3(0, -1, 0),
+    );
+    const gravityDir = useRef<THREE.Vector3>(referenceGravityDir.current.clone());
     const slerpRef = useRef(createSlerpVec3());
 
     /**
