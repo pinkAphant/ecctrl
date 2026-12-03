@@ -146,5 +146,8 @@
     "typecheck": "tsc --noEmit --pretty false",
     "pack:dry": "npm pack --dry-run",
     "prepack": "npm run build:lib"
+  },
+  "allowScripts": {
+    "fsevents@2.3.3": true
   }
 }
