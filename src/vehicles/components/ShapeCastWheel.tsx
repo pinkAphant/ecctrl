@@ -569,15 +569,15 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const hitDistance = groundDetection === "rayCast" ? rayHit.current?.timeOfImpact : shapeRayHit.current?.time_of_impact
 
         // Detect below objects and compute floating force
-        if (hitCollider && hitDistance != null) {
+        const hitNormal = groundDetection === "rayCast" ? rayHit.current?.normal : shapeRayHit.current?.normal1
+        const upAlignment = hitNormal ? rayHitPointNormal.current.copy(hitNormal).normalize().dot(rayUpAxis.current) : 0
+        if (hitCollider && hitDistance != null && upAlignment > 0.05) {
             suspensionToi.current = groundDetection === "rayCast" ? Math.max(0, hitDistance - rayShapeR) : hitDistance
             // Retrieve ray hit body
             rayHitBody.current = hitCollider.parent()
             // Retrieve raw ray hit point
             if (groundDetection === "rayCast") targetRayHitPoint.current.copy(rayOrigin.current).addScaledVector(rayDirection.current, hitDistance)
             else targetRayHitPoint.current.copy(shapeRayHit.current!.witness1) // actual rayhit point
-            // Retrieve ray hit point normal
-            rayHitPointNormal.current.copy(groundDetection === "rayCast" ? rayHit.current!.normal : shapeRayHit.current!.normal1).normalize()
             // Compute shape center at suspension hit distance
             rayShapeCenter.current.copy(rayOrigin.current).addScaledVector(rayDirection.current, suspensionToi.current)
             // Compute stable center-section hit point
@@ -601,13 +601,15 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             // Retrieve ray hit point friction
             if (rayHitPointFriction.current !== hitCollider.friction())
                 rayHitPointFriction.current = hitCollider.friction() ?? 0
-            // Compute spring and damping force
+            // Compute spring and damping force, projected by strut-to-normal alignment so sidewall/roof contacts cannot pogo
             const springForce = springK * Math.max(0, rayLength - suspensionToi.current);
             const dampingForce = dampingC * rayHitPointVelocity.current.dot(rayUpAxis.current);
             // Compute needed floating force
-            floatingImpulse.current.copy(rayHitPointNormal.current).multiplyScalar(springForce - dampingForce).multiplyScalar(world.timestep);
+            floatingImpulse.current.copy(rayHitPointNormal.current).multiplyScalar(Math.max(0, springForce - dampingForce) * upAlignment).multiplyScalar(world.timestep);
         } else {
             // Reset contact state when no hit
+            if (groundDetection === "rayCast") rayHit.current = null
+            else shapeRayHit.current = null
             rayHitBody.current = null
             suspensionToi.current = 0
             rayHitPointFriction.current = 0
@@ -643,6 +645,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             movingObjectAngvelToLinvel.current.crossVectors(movingObjectAngularVelocity.current, distanceFromOriginToObjectPoint.current)
             movingObjectVelocity.current.copy(movingObjectLinearVelocity.current).add(movingObjectAngvelToLinvel.current).multiplyScalar(massRatio.current)
             movingObjectVelocityOnPlane.current.copy(movingObjectVelocity.current).projectOnPlane(rayHitPointNormal.current)
+            isOnMovingObject.current = movingObjectLinearVelocity.current.lengthSq() > 1e-8 || movingObjectAngularVelocity.current.lengthSq() > 1e-8
         } else {
             isOnMovingObject.current = false;
             movingObjectVelocity.current.set(0, 0, 0);
@@ -731,7 +734,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Early exit if no contact, no need to compute friction
         if (!rayHitBody.current) {
             wheelSupportForceMag.current = wheelMass * gravityMag
-            effectiveInertia.current = wheelInertia + (wheelSupportForceMag.current / gravityMag) * rayShapeR * rayShapeR;
+            effectiveInertia.current = wheelInertia + wheelMass * rayShapeR * rayShapeR;
             lngSlipRatio.current = 0
             latSlipRatio.current = 0
             slipStrength.current = 0
@@ -739,11 +742,12 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         }
 
         // Compute wheel support force magnitude from floating impulse
-        const floatingImpMag = Math.max(floatingImpulse.current.dot(rayHitPointNormal.current), 0)
-        wheelSupportForceMag.current = floatingImpMag / world.timestep
+        const floatingImpMag = world.timestep > 0 ? Math.max(floatingImpulse.current.dot(rayHitPointNormal.current), 0) : 0
+        wheelSupportForceMag.current = world.timestep > 0 ? floatingImpMag / world.timestep : 0
+        const supportMass = gravityMag > 1e-6 ? wheelSupportForceMag.current / gravityMag : 0
 
         // Based on the support force, compute the effective inertia of the wheel
-        effectiveInertia.current = wheelInertia + (wheelSupportForceMag.current / gravityMag) * rayShapeR * rayShapeR;
+        effectiveInertia.current = wheelInertia + supportMass * rayShapeR * rayShapeR;
 
         // Retrieve longitudinal and lateral axis on the contact plane
         lngAxis.current.copy(rayFWDAxis.current).projectOnPlane(rayHitPointNormal.current).normalize()
@@ -778,10 +782,12 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
 
         // Compute desired longitudinal and lateral friction impulse based on slip and speed
         desiredLngImpulse.current = slipDiff * effectiveInertia.current / (rayShapeR * rayShapeR)
-        desiredLatImpulse.current = latContactVel * (wheelSupportForceMag.current / gravityMag)
+        desiredLatImpulse.current = latContactVel * supportMass
 
         // Clamp the desired friction impulse within the friction ellipse
-        const ellipseUsage = Math.sqrt(desiredLngImpulse.current / maxLngImp * desiredLngImpulse.current / maxLngImp + desiredLatImpulse.current / maxLatImp * desiredLatImpulse.current / maxLatImp);
+        const lngRatio = maxLngImp > 0 ? desiredLngImpulse.current / maxLngImp : (desiredLngImpulse.current !== 0 ? Infinity : 0)
+        const latRatio = maxLatImp > 0 ? desiredLatImpulse.current / maxLatImp : (desiredLatImpulse.current !== 0 ? Infinity : 0)
+        const ellipseUsage = Math.hypot(lngRatio, latRatio);
         if (ellipseUsage > 1.0) {
             desiredLngImpulse.current /= ellipseUsage;
             desiredLatImpulse.current /= ellipseUsage;
@@ -907,6 +913,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      * 
      */
 
+    const wasSleeping = useRef<boolean>(false)
+
     useFrame(() => {
         // Early exit if no vehicle context or wheel not enabled
         if (!vehicleValue || !enable) return
@@ -915,6 +923,48 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
 
         // Early exit if no vehicle body
         if (!vehicleBody) return
+
+        // Skip casts and counter-impulses while the vehicle body is asleep unless physical coupling demands wake
+        if (vehicleBody.isSleeping()) {
+            if (!wasSleeping.current) {
+                wasSleeping.current = true
+                wheelAngVel.current = 0
+                smoothedLngImpulse.current = 0
+                smoothedLatImpulse.current = 0
+                isOnMovingObject.current = false
+                wheelInfo.current.wheelAngVel = 0
+                wheelInfo.current.wheelLinVel = 0
+                wheelInfo.current.isOnPlatform = false
+            }
+
+            const standingBody = rayHitBody.current
+            if (standingBody) {
+                if (!standingBody.isValid()) {
+                    rayHitBody.current = null
+                    wheelInfo.current.rayHitBody = null
+                    vehicleBody.wakeUp()
+                    return
+                }
+                if (followPlatform && (standingBody.bodyType() === 0 || standingBody.bodyType() === 2)) {
+                    const lv = standingBody.linvel()
+                    const av = standingBody.angvel()
+                    if (lv.x * lv.x + lv.y * lv.y + lv.z * lv.z > 1e-8 || av.x * av.x + av.y * av.y + av.z * av.z > 1e-8) {
+                        isOnMovingObject.current = true
+                        wheelInfo.current.isOnPlatform = true
+                        return
+                    }
+                }
+                if (driveWheel && driveDemand.current !== 0 && brakeDemand.current === 0) {
+                    handleUserInput()
+                    solveWheelRotation()
+                    wheelInfo.current.driveTorque = driveTorque.current
+                    wheelInfo.current.wheelAngVel = wheelAngVel.current
+                    wheelInfo.current.wheelLinVel = wheelAngVel.current * rayShapeR
+                }
+            }
+            return
+        }
+        wasSleeping.current = false
 
         // Update vehicle info & wheel info
         updateVehicleInfo(vehicleBody)

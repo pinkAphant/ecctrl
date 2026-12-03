@@ -205,11 +205,21 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const gravityField = useCustomGravity((state) => state.gravityField)
     const applyGravityField = useCustomGravity((state) => state.applyGravityField)
     // const isZeroGravity = useRef<boolean>(false)
-    const upAxis = useRef<THREE.Vector3>(new THREE.Vector3());
+    const upAxis = useRef<THREE.Vector3>(new THREE.Vector3(0, 1, 0));
     const referenceGravity = useRef<THREE.Vector3>(new THREE.Vector3());
     const referenceGravityMag = useRef<number>(0);
-    const referenceGravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
-    const gravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
+    const referenceGravityDir = useRef<THREE.Vector3>(new THREE.Vector3(0, -1, 0));
+    const gravityDir = useRef<THREE.Vector3>(new THREE.Vector3(0, -1, 0));
+    const gravityInitialized = useRef<boolean>(false);
+    if (!gravityInitialized.current) {
+        gravityInitialized.current = true;
+        if (enableCustomGravity) referenceGravity.current.copy(gravityField(referenceGravity.current.set(0, 0, 0)));
+        else referenceGravity.current.set(world.gravity.x, world.gravity.y, world.gravity.z);
+        referenceGravityMag.current = referenceGravity.current.length();
+        if (referenceGravityMag.current > 0) referenceGravityDir.current.copy(referenceGravity.current).divideScalar(referenceGravityMag.current);
+        gravityDir.current.copy(referenceGravityDir.current);
+        upAxis.current.copy(gravityDir.current).negate();
+    }
     const slerpRef = useRef(createSlerpVec3());
 
     /**
@@ -271,6 +281,34 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             movementState.current.joystickR!.x = movement.joystickR.x
             movementState.current.joystickR!.y = movement.joystickR.y
         }
+    }, [])
+    const resetMovement = useCallback(() => {
+        movementState.current.forward = false
+        movementState.current.backward = false
+        movementState.current.steerLeft = false
+        movementState.current.steerRight = false
+        movementState.current.brake = false
+        movementState.current.throttleUp = false
+        movementState.current.throttleDown = false
+        movementState.current.yawLeft = false
+        movementState.current.yawRight = false
+        movementState.current.pitchForward = false
+        movementState.current.pitchBackward = false
+        movementState.current.rollLeft = false
+        movementState.current.rollRight = false
+        movementState.current.joystickL!.x = 0
+        movementState.current.joystickL!.y = 0
+        movementState.current.joystickR!.x = 0
+        movementState.current.joystickR!.y = 0
+        wheelsInfo.current.forEach((wheel) => {
+            wheel.current.setDriveDemand?.(0)
+            wheel.current.setBrakeDemand?.(0)
+            wheel.current.setSteerDemand?.(0)
+        })
+        propellersInfo.current.forEach((propeller) => {
+            propeller.current.finalThrottle = 0
+            propeller.current.setThrottle?.(0)
+        })
     }, [])
     const setTarget = useCallback((pos?: THREE.Vector3, dir?: THREE.Vector3) => {
         if (pos) targetPosition.current.copy(pos)
@@ -371,9 +409,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         get driveRatio() { return driveRatio.current },
         get engineRPM() { return engineRPM.current },
         setMovement,
+        resetMovement,
         setTarget,
         setGear,
-    }), [setGear, setMovement, setTarget]);
+    }), [resetMovement, setGear, setMovement, setTarget]);
 
     /**
      * 
@@ -513,19 +552,14 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         // wake up check: only wake up when any wheel has contact and non-zero velocity surface
         if (body.isSleeping()) {
-            let shouldWake = false
             for (const wheel of wheels.values()) {
                 const w = wheel.current
                 if (!w.rayHit) continue
                 if (w.isOnPlatform || Math.abs(w.wheelLinVel) > 1e-4) {
-                    shouldWake = true
-                    break
+                    body.wakeUp()
+                    return
                 }
             }
-
-            if (!shouldWake) return
-            body.wakeUp()
-            // Gravity was skipped this frame while asleep, so apply no wheel impulse either (no bump on wake)
             return
         }
 
@@ -964,6 +998,7 @@ export interface EcctrlVehicleHandle {
     readonly driveRatio: number
     readonly engineRPM: number
     setMovement: (state: VehicleInput) => void
+    resetMovement: () => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void
     setGear: (gearIndex: number) => void
 }
