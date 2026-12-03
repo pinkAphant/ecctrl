@@ -26,6 +26,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
     // Base setups
     maxThrust = 500,
+    boostMultiplier = 1,
     torqueRatio = 0.6,
     invertThrust = false,
     invertTorque = false,
@@ -99,6 +100,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
         // Base setups
         maxThrust,
+        boostMultiplier,
         torqueRatio,
         debuggerScale,
         invertThrust,
@@ -249,13 +251,18 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         propellerInfo.current.ay = torqueInfluence.current.y;
         propellerInfo.current.az = torqueInfluence.current.z;
 
+        propellerInfo.current.name = name
+        propellerInfo.current.enable = enable
+        propellerInfo.current.maxThrust = maxThrust
+        propellerInfo.current.boostMultiplier = boostMultiplier
+        propellerInfo.current.torqueRatio = torqueRatio
         propellerInfo.current.thrustPos = localPos.current
         propellerInfo.current.thrustDir = thrustDir.current
         propellerInfo.current.thrustPot = thrustForce.current
         propellerInfo.current.torqueDir = reactionTorqueDir.current
         propellerInfo.current.torquePot = torqueInfluence.current
         propellerInfo.current.throttle = throttle.current
-    }, [invertThrust, invertTorque, maxThrust, torqueRatio])
+    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, torqueRatio])
 
     /**
      * Update propeller model function
@@ -399,6 +406,7 @@ export type ThrustPropellerProps = ThreeElements['group'] & {
 
     // Base setups
     maxThrust?: number,
+    boostMultiplier?: number,
     torqueRatio?: number,
     invertThrust?: boolean,
     invertTorque?: boolean,

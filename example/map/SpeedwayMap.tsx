@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { useEffect, useMemo } from "react";
-import { useThree, type ThreeElements } from "@react-three/fiber";
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame, useThree, type ThreeElements } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
 
 const TRACK_RADIUS = 340;
@@ -18,6 +18,25 @@ export const SPEEDWAY_TRACK = Object.freeze({
 const GANTRY_CLEAR_H = 9.5;
 const BOWL = Object.freeze({ x: -125, z: -75, radius: 44 });
 const PAD = Object.freeze({ width: 460, depth: 320, centerZ: -20 });
+
+export const SPEEDWAY_WATER_BASIN = Object.freeze({
+  xMin: -75,
+  xMax: 25,
+  zMin: 175,
+  zMax: 235,
+  floorY: -2.8,
+  waterLevel: -0.18,
+  rampLength: 18,
+});
+
+export function sampleSpeedwayWaterHeight(x: number, z: number, time = 0): number | null {
+  const b = SPEEDWAY_WATER_BASIN;
+  if (x < b.xMin || x > b.xMax || z < b.zMin || z > b.zMax) return null;
+  const ripple =
+    0.055 * Math.sin(x * 0.24 + time * 1.9) +
+    0.035 * Math.cos(z * 0.31 - time * 1.45);
+  return b.waterLevel + ripple;
+}
 
 function mulberry32(seed: number) {
   let s = seed | 0;
@@ -437,6 +456,17 @@ function circleHole(x: number, z: number, radius: number): THREE.Path {
   return hole;
 }
 
+function rectHole(xMin: number, zMin: number, xMax: number, zMax: number): THREE.Path {
+  const hole = new THREE.Path();
+  // Clockwise in (x, -z) plane for ShapeGeometry interior cutout
+  hole.moveTo(xMin, -zMin);
+  hole.lineTo(xMin, -zMax);
+  hole.lineTo(xMax, -zMax);
+  hole.lineTo(xMax, -zMin);
+  hole.closePath();
+  return hole;
+}
+
 function canvasTexture(
   size: number,
   paint: (ctx: CanvasRenderingContext2D, sz: number) => void,
@@ -623,10 +653,18 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
 
     const bumpGeo = createBumpGeometry(16, 3, 0.55, 12);
 
-    // Ground & Infield Pad shapes (with circular cutout around the 44m Bowl so you can drop straight in!)
+    // Ground & Infield Pad shapes (with cutouts around the 44m Bowl and the 100x60m Water Basin!)
     const groundShape = new THREE.Shape();
     groundShape.absarc(0, 0, 4200, 0, Math.PI * 2, false);
     groundShape.holes.push(circleHole(BOWL.x, BOWL.z, BOWL.radius - 0.15));
+    groundShape.holes.push(
+      rectHole(
+        SPEEDWAY_WATER_BASIN.xMin + 0.05,
+        SPEEDWAY_WATER_BASIN.zMin + 0.05,
+        SPEEDWAY_WATER_BASIN.xMax - 0.05,
+        SPEEDWAY_WATER_BASIN.zMax - 0.05,
+      ),
+    );
     const groundGeo = horizontalShapeGeometry(groundShape, 96);
 
     const padShape = new THREE.Shape();
@@ -880,8 +918,29 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
     addGroundLabel("BOWL / 01", -125, -20, 26);
     addGroundLabel("HALF PIPE / 02", 65, -20, 30);
     addGroundLabel("SKIDPAD / 03", 140, 132, 28);
+    addGroundLabel("WATER BASIN / 04", -25, 168, 32);
     addGroundLabel("SLALOM", -35, 5, 20);
     addGroundLabel("BUMP STRIP", -35, 76, 24);
+
+    // Water Basin Perimeter Coping & Slalom Buoys
+    const wb = SPEEDWAY_WATER_BASIN;
+    const wbWidthX = wb.xMax - wb.xMin;
+    const wbDepthZ = wb.zMax - wb.zMin;
+    const wbCenterX = (wb.xMin + wb.xMax) / 2;
+    const wbCenterZ = (wb.zMin + wb.zMax) / 2;
+    [-1, 1].forEach((side) => {
+      const coping = new THREE.Mesh(new THREE.BoxGeometry(wbWidthX + 1.6, 0.28, 0.85), mats.tealPaint);
+      coping.position.set(wbCenterX, 0.22, wbCenterZ + side * (wbDepthZ / 2 + 0.4));
+      visualGroup.add(coping);
+    });
+    [-42, -25, -8].forEach((bx, bi) => {
+      const buoy = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.55, 1.35, 12),
+        bi % 2 === 0 ? mats.redPaint : mats.yellowPaint,
+      );
+      buoy.position.set(bx, wb.waterLevel + 0.35, wbCenterZ + (bi % 2 === 0 ? -7 : 7));
+      visualGroup.add(buoy);
+    });
 
     // Sky shader dome + Distant Mile High Mountain Range + Light Poles
     const skyMat = new THREE.ShaderMaterial({
@@ -976,10 +1035,70 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
     };
   }, []);
 
+  const waterMeshRef = useRef<THREE.Mesh>(null);
+  const waterGeo = useMemo(() => {
+    const wb = SPEEDWAY_WATER_BASIN;
+    const geo = new THREE.PlaneGeometry(wb.xMax - wb.xMin, wb.zMax - wb.zMin, 40, 24);
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }, []);
+  const waterBasePos = useMemo(() => {
+    const attr = waterGeo.getAttribute("position");
+    return new Float32Array(attr.array as Float32Array);
+  }, [waterGeo]);
+  useEffect(() => () => waterGeo.dispose(), [waterGeo]);
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    const pos = waterGeo.getAttribute("position") as THREE.BufferAttribute;
+    const wb = SPEEDWAY_WATER_BASIN;
+    const cx = (wb.xMin + wb.xMax) / 2;
+    const cz = (wb.zMin + wb.zMax) / 2;
+    for (let i = 0; i < pos.count; i += 1) {
+      const lx = waterBasePos[i * 3]!;
+      const lz = waterBasePos[i * 3 + 2]!;
+      const wx = cx + lx;
+      const wz = cz + lz;
+      const h =
+        0.055 * Math.sin(wx * 0.24 + t * 1.9) +
+        0.035 * Math.cos(wz * 0.31 - t * 1.45);
+      pos.setY(i, h);
+    }
+    pos.needsUpdate = true;
+    waterGeo.computeVertexNormals();
+  });
+
+  const wb = SPEEDWAY_WATER_BASIN;
+  const wbWidthX = wb.xMax - wb.xMin; // 100 m
+  const wbDepthZ = wb.zMax - wb.zMin; // 60 m
+  const wbCenterX = (wb.xMin + wb.xMax) / 2; // -25
+  const wbCenterZ = (wb.zMin + wb.zMax) / 2; // 205
+  const rampRise = 0.12 - wb.floorY; // 2.92 m
+  const rampHypot = Math.hypot(wb.rampLength, rampRise);
+  const rampPitch = Math.atan2(rampRise, wb.rampLength);
+
   return (
     <group {...props} dispose={null}>
       {/* Visual props, gantry, bleachers, sky, mountains */}
       <primitive object={built.visualGroup} />
+
+      {/* Animated Translucent Water Surface (WATER BASIN / 04) */}
+      <mesh
+        ref={waterMeshRef}
+        geometry={waterGeo}
+        position={[wbCenterX, wb.waterLevel, wbCenterZ]}
+        receiveShadow
+        userData={{ noCameraCollide: true }}
+      >
+        <meshStandardMaterial
+          color="#1e8ea8"
+          roughness={0.18}
+          metalness={0.12}
+          transparent
+          opacity={0.76}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
 
       {/* 1. Banked Speedway Asphalt + SAFER Retaining Walls (localized BVH-friendly Trimesh) */}
       <RigidBody type="fixed" colliders="trimesh" friction={1.0}>
@@ -991,19 +1110,73 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
       <mesh receiveShadow geometry={built.innerCurbGeo} material={built.mats.curb} userData={{ noCameraCollide: true }} />
       <mesh receiveShadow geometry={built.outerCurbGeo} material={built.mats.curb} userData={{ noCameraCollide: true }} />
 
-      {/* 2. Ground & Infield Pad: visual ShapeGeometry meshes + 4 analytic CuboidColliders framing the 44m Bowl cutout
-             (avoids 4.2 km Earcut sliver-fan triangles blowing up Rapier's narrowphase ShapeCast BVH!) */}
+      {/* 2. Ground & Infield Pad: visual ShapeGeometry meshes + analytic CuboidColliders framing the 44m Bowl & 100x60m Water Basin */}
       <mesh receiveShadow geometry={built.groundGeo} material={built.mats.ground} position={[0, -0.02, 0]} userData={{ noCameraCollide: true }} />
       <mesh receiveShadow geometry={built.padGeo} material={built.mats.pad} position={[0, 0.12, 0]} userData={{ noCameraCollide: true }} />
       <RigidBody type="fixed" colliders={false} friction={0.95}>
-        {/* East of Bowl (x > -81): covers entire speedway infield, pit lane, halfpipe, skidpad, ramps */}
-        <CuboidCollider args={[1200, 1.0, 1200]} position={[1119, -0.88, 0]} />
+        {/* East of Bowl (x > -81), split around Water Basin x in [-75, 25], z in [175, 235] */}
+        <CuboidCollider args={[1200, 1.0, 687.5]} position={[1119, -0.88, -512.5]} />
+        <CuboidCollider args={[1200, 1.0, 482.5]} position={[1119, -0.88, 717.5]} />
+        <CuboidCollider args={[3.0, 1.0, 30.0]} position={[-78, -0.88, 205]} />
+        <CuboidCollider args={[1147.0, 1.0, 30.0]} position={[1172, -0.88, 205]} />
         {/* West of Bowl (x < -169) */}
         <CuboidCollider args={[1000, 1.0, 1200]} position={[-1169, -0.88, 0]} />
         {/* North of Bowl (-169 <= x <= -81, z > -31) */}
         <CuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, 589]} />
         {/* South of Bowl (-169 <= x <= -81, z < -119) */}
         <CuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, -739]} />
+
+        {/* Water Basin Floor, North/South Side Walls, & West/East Boat Launch Ramps */}
+        <CuboidCollider args={[wbWidthX / 2, 0.5, wbDepthZ / 2]} position={[wbCenterX, wb.floorY - 0.5, wbCenterZ]} />
+        <mesh receiveShadow position={[wbCenterX, wb.floorY - 0.5, wbCenterZ]} material={built.mats.concreteDark} userData={{ noCameraCollide: true }}>
+          <boxGeometry args={[wbWidthX, 1.0, wbDepthZ]} />
+        </mesh>
+        {[-1, 1].map((side) => (
+          <group key={`wb-wall-${side}`}>
+            <CuboidCollider
+              args={[wbWidthX / 2, rampRise / 2, 0.4]}
+              position={[wbCenterX, wb.floorY + rampRise / 2, wbCenterZ + side * (wbDepthZ / 2 + 0.4)]}
+            />
+            <mesh
+              receiveShadow
+              position={[wbCenterX, wb.floorY + rampRise / 2, wbCenterZ + side * (wbDepthZ / 2 + 0.4)]}
+              material={built.mats.concrete}
+              userData={{ noCameraCollide: true }}
+            >
+              <boxGeometry args={[wbWidthX, rampRise, 0.8]} />
+            </mesh>
+          </group>
+        ))}
+        {/* West Boat Launch Ramp (x: -75 -> -57, sloping down +X into water) */}
+        <CuboidCollider
+          args={[rampHypot / 2, 0.25, wbDepthZ / 2]}
+          position={[wb.xMin + wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          rotation={[0, 0, -rampPitch]}
+        />
+        <mesh
+          receiveShadow
+          position={[wb.xMin + wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          rotation={[0, 0, -rampPitch]}
+          material={built.mats.concrete}
+          userData={{ noCameraCollide: true }}
+        >
+          <boxGeometry args={[rampHypot, 0.5, wbDepthZ]} />
+        </mesh>
+        {/* East Boat Launch Ramp (x: 7 -> 25, sloping up +X out of water) */}
+        <CuboidCollider
+          args={[rampHypot / 2, 0.25, wbDepthZ / 2]}
+          position={[wb.xMax - wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          rotation={[0, 0, rampPitch]}
+        />
+        <mesh
+          receiveShadow
+          position={[wb.xMax - wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          rotation={[0, 0, rampPitch]}
+          material={built.mats.concrete}
+          userData={{ noCameraCollide: true }}
+        >
+          <boxGeometry args={[rampHypot, 0.5, wbDepthZ]} />
+        </mesh>
       </RigidBody>
 
       {/* 3. Pit Wall & 24 Pit Garage Colliders */}

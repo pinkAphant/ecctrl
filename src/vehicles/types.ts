@@ -14,6 +14,10 @@ export type VehicleInput = {
   steerRight?: boolean;
   brake?: boolean;
 
+  // Continuous throttle [-1, 1] and boost modifier
+  throttle?: number;
+  boost?: boolean;
+
   // General movement for drone
   throttleUp?: boolean;
   throttleDown?: boolean;

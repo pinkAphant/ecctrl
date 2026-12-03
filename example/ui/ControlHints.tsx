@@ -54,7 +54,7 @@ const CONTROL_HINTS: Record<"ecctrl" | "vehicle" | "drone", HintPreset> = {
 
 const getPresetKey = (controller: ContorlType) => {
   if (controller === "vehicle3") return "drone";
-  if (controller === "vehicle1" || controller === "vehicle2") return "vehicle";
+  if (controller === "vehicle1" || controller === "vehicle2" || controller === "vehicle4") return "vehicle";
   return "ecctrl";
 };
 

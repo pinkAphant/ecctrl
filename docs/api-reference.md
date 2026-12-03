@@ -256,6 +256,7 @@ Vehicle defaults also assume default-density bodies. Heavy example vehicles use 
 | `enable` | `boolean` | `true` | Runs the vehicle update loop when true. Set false to skip the whole vehicle algorithm. |
 | `carConfig` | `Partial<CarConfigType>` | `{}` | Car/wheel control config merged with defaults. |
 | `droneConfig` | `Partial<DroneConfigType>` | `{}` | Drone/propeller control config merged with defaults. |
+| `waterConfig` | `Partial<WaterConfigType>` | `undefined` | Enables water propulsion, air-water disk mixing, surface-piercing paddle bite, and helm yaw when provided. |
 | `enableCustomGravity` | `boolean` | `false` | Uses `useCustomGravity` for this vehicle. |
 | `gravityDirLerpSpeed` | `number` | `6` | Smooth speed for gravity direction/up-axis changes. |
 
@@ -354,6 +355,24 @@ Defaults:
 | `HORIZ_VEL_P` | `number` | `1` | Horizontal velocity gain. |
 | `VERT_VEL_P` | `number` | `2` | Vertical velocity gain. |
 
+### WaterConfigType
+
+When `waterConfig` is passed to `EcctrlVehicle`, registered `ThrustPropeller`s run through the air-water disk immersion mixer (`waterThrottle`, `waterMediumGain`) instead of the aerial hover PD mixer, while `ShapeCastWheel`s continue running normally for amphibious craft.
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `minSubmersion` | `number` | `0.02` | Disk immersion `[0, 1]` at/below which water thrust is zero. |
+| `fullSubmersion` | `number` | `0.25` | Disk immersion `[0, 1]` at/above which full water thrust is reached. |
+| `airThrustScale` | `number` | `0` | Thrust fraction in pure air (`0` for marine screws/waterjets; `> 0` for hybrid air-water props). |
+| `reverseThrustScale` | `number` | `0.3` | Reverse demand multiplier relative to forward thrust. |
+| `steeringSubmersion` | `number` | `0.02` | Hull submersion `[0, 1]` required before helm yaw engages. |
+| `maxYawRate` | `number` | `1.5` | Maximum helm yaw rate in rad/s. |
+| `YAW_VEL_P` | `number` | `4` | Helm yaw-rate PD velocity gain. |
+| `lateralDragFactor` | `number` | `3.2` | Hydrodynamic lateral keel grip factor damping sideways drift when submerged. |
+| `brakeDragFactor` | `number` | `0.7` | Longitudinal water brake drag factor when `input.brake` is active. |
+
+When a propeller with non-zero `torqueRatio` straddles the water surface (`0 < s < 1`), `EcctrlVehicle` also applies asymmetric lower-blade paddlewheel side bite proportional to `torqueRatio * 4 * s * (1 - s)` along `worldTorqueDir × upAxis`.
+
 ### EcctrlVehicleHandle
 
 | Field | Type | Description |
@@ -377,6 +396,7 @@ Defaults:
 | `gearIndex` | `number` | Current gear index. |
 | `driveRatio` | `number` | Current effective drive ratio. |
 | `engineRPM` | `number` | Current estimated engine RPM. |
+| `waterState` | `Readonly<WaterState>` | Current hull and per-propeller submersion state. |
 
 Methods:
 
@@ -386,6 +406,7 @@ Methods:
 | `resetMovement` | `() => void` | Resets all vehicle movement and joystick inputs to neutral. |
 | `setTarget` | `(pos?: THREE.Vector3, dir?: THREE.Vector3) => void` | Updates position-mode target position and/or heading. |
 | `setGear` | `(gearIndex: number) => void` | Sets manual gear index. Index is clamped to the available gear range. |
+| `setWaterState` | `(state: WaterState) => void` | Updates hull `submergedFraction`, `nozzleSubmerged`, and optional `nozzleSubmergedByName`. |
 
 ### WheelsInfoType And PropellersInfoType
 

@@ -3,16 +3,17 @@ import { useGLTF, useKeyboardControls } from "@react-three/drei";
 import { Ecctrl, EcctrlAnimationStateController, type EcctrlHandle } from "../src";
 import { EcctrlCameraControls, type EcctrlCameraControlsHandle } from "../src/camera";
 import { useButtonStore, useJoystickStore } from "../src/input";
-import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, type DroneConfigType, type EcctrlVehicleHandle } from "../src/vehicle";
+import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, type DroneConfigType, type EcctrlVehicleHandle, type WaterConfigType } from "../src/vehicle";
 import { CurveEditorPlugin } from "../src/leva";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useCallback, useState, useMemo, useLayoutEffect, type RefObject } from "react";
 import { button, useControls, folder } from "leva";
 import AnimatedCharacterModel from "./AnimatedCharacterModel";
-import { BallCollider, CuboidCollider, CylinderCollider, MeshCollider } from "@react-three/rapier";
+import { BallCollider, CuboidCollider, CylinderCollider, useRapier } from "@react-three/rapier";
 import { CapsuleCahracterModel } from "./CapsuleCharacterModel";
 import { type GLTF } from 'three-stdlib'
 import { useControlStore } from "./store/useControlStore";
+import { SPEEDWAY_WATER_BASIN, sampleSpeedwayWaterHeight } from "./map/SpeedwayMap";
 
 type EcctrlWrapperProps = {
     paused?: boolean;
@@ -24,6 +25,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
      * Three.js scene reference
      */
     const scene = useThree((state) => state.scene)
+    const { world } = useRapier()
 
     /**
      * Active controller state
@@ -59,6 +61,15 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
     const ableToAccessVehicle3 = useRef(false)
     const vehicle3InitPosition = useMemo(() => new THREE.Vector3(-22, 3.2, 330), [])
     const vehicle3InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
+    // Vehicle 4: Amphibious Twin-Screw Craft (parked beside Start Grid + Leva warp to Water Basin)
+    const vehicle4Ref = useRef<EcctrlVehicleHandle | null>(null);
+    const ableToAccessVehicle4 = useRef(false)
+    const vehicle4InitPosition = useMemo(() => new THREE.Vector3(-26, 2.5, 339.5), [])
+    const vehicle4InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
+    const vehicle4NozzleSubmerged = useRef<Record<string, number>>({ port: 0, stbd: 0, revPort: 0, revStbd: 0 })
+    const buoyancyCornerWorld = useRef(new THREE.Vector3())
+    const buoyancyImpulse = useRef(new THREE.Vector3())
+    const buoyancyDrag = useRef(new THREE.Vector3())
 
     const updateVehicleAccessTarget = useCallback(() => {
         if (activeController !== "ecctrl") {
@@ -72,6 +83,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             setVehicleAccessTarget({ controller: "vehicle2", label: "98 Crown Vic" });
         } else if (ableToAccessVehicle3.current) {
             setVehicleAccessTarget({ controller: "vehicle3", label: "Drone" });
+        } else if (ableToAccessVehicle4.current) {
+            setVehicleAccessTarget({ controller: "vehicle4", label: "Amphibious Twin-Screw" });
         } else {
             setVehicleAccessTarget(null);
         }
@@ -146,6 +159,11 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 setActiveController("vehicle3");
                 setVehicleAccessTarget(null);
                 ableToAccessVehicle3.current = false;
+            } else if (ableToAccessVehicle4.current) {
+                console.log("Entering Vehicle 4");
+                setActiveController("vehicle4");
+                setVehicleAccessTarget(null);
+                ableToAccessVehicle4.current = false;
             }
             return;
         }
@@ -179,6 +197,17 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     console.log(`Exiting Vehicle 3`);
                     vehicle3Ref.current.resetMovement();
                     computeExitTransform(vehicle3Ref.current, vehicle3Ref.current.upAxis, 1.5);
+                    setRespawnPos(playerExitPos.current);
+                    setRespawnRot(playerExitRot.current);
+                    setActiveController("ecctrl");
+                    setVehicleAccessTarget(null);
+                }
+                break;
+            case "vehicle4":
+                if (vehicle4Ref.current) {
+                    console.log(`Exiting Vehicle 4`);
+                    vehicle4Ref.current.resetMovement();
+                    computeExitTransform(vehicle4Ref.current, vehicle4Ref.current.bodyXAxis, 1.6);
                     setRespawnPos(playerExitPos.current);
                     setRespawnRot(playerExitRot.current);
                     setActiveController("ecctrl");
@@ -713,6 +742,31 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
     )
     const { offset: vehicle3PropellerOffset, ...EcctrlVehicle3PropellerProps } = EcctrlVehicle3PropellerSettings
 
+    const EcctrlVehicle4WaterConfig = useControls(
+        "Vehicle 4 Water Settings",
+        {
+            "Warp to Water Basin": button(() => {
+                const body = vehicle4Ref.current?.body
+                if (!body) return
+                body.setTranslation({ x: SPEEDWAY_WATER_BASIN.xMin - 4, y: 1.35, z: (SPEEDWAY_WATER_BASIN.zMin + SPEEDWAY_WATER_BASIN.zMax) / 2 }, true)
+                const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0))
+                body.setRotation(q, true)
+                body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+                body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+                setActiveController("vehicle4")
+            }),
+            minSubmersion: { value: 0.02, min: 0, max: 0.4, step: 0.01 },
+            fullSubmersion: { value: 0.25, min: 0.05, max: 1.0, step: 0.01 },
+            airThrustScale: { value: 0.0, min: 0, max: 1.0, step: 0.02 },
+            reverseThrustScale: { value: 0.35, min: 0, max: 1.0, step: 0.02 },
+            maxYawRate: { value: 1.6, min: 0.2, max: 4.0, step: 0.05 },
+            YAW_VEL_P: { value: 4.5, min: 0.5, max: 12.0, step: 0.1 },
+            lateralDragFactor: { value: 3.2, min: 0, max: 8.0, step: 0.1 },
+            brakeDragFactor: { value: 0.8, min: 0, max: 3.0, step: 0.05 },
+        },
+        { collapsed: true },
+    ) as Partial<WaterConfigType>
+
     /**
      * Optional:
      * Active drone position control mode when character takes off from drone,
@@ -842,6 +896,21 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     })
                 }
                 break;
+            case "vehicle4":
+                if (vehicle4Ref.current && vehicle4Ref.current.body) {
+                    cameraTarget.current.copy(vehicle4Ref.current.currPos).addScaledVector(vehicle4Ref.current.bodyYAxis, 0.55)
+                    cameraUp.current.copy(vehicle4Ref.current.upAxis)
+                    vehicle4Ref.current.setMovement({
+                        forward: keys.W || keys.Up || buttonState.current.b3,
+                        backward: keys.S || keys.Down || buttonState.current.b1,
+                        steerLeft: keys.A || keys.Left,
+                        steerRight: keys.D || keys.Right,
+                        boost: keys.Shift,
+                        joystickL: joystickLState.current,
+                        brake: keys.Space || buttonState.current.b2,
+                    })
+                }
+                break;
             default:
                 cameraTarget.current.set(0, 0, 0)
                 cameraUp.current.set(0, 1, 0)
@@ -887,6 +956,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             let vehicleRef;
             if (currentController === "vehicle1") vehicleRef = vehicle1Ref;
             else if (currentController === "vehicle2") vehicleRef = vehicle2Ref;
+            else if (currentController === "vehicle4") vehicleRef = vehicle4Ref;
             else vehicleRef = vehicle3Ref;
 
             // Apply camera rotation only if camera is not in action
@@ -905,12 +975,77 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             }
         }
 
-        /**
-         * Optional:
-         * Coastal World liked camera rotation 
-         */
-        // if (keys.Right) cameraControlsRef.current?.rotate(-0.05, 0, true);
-        // if (keys.Left) cameraControlsRef.current?.rotate(0.05, 0, true);
+        // Archimedes pontoon buoyancy + per-propeller disk immersion for Vehicle 4 in the Speedway Water Basin
+        if (!paused && vehicle4Ref.current?.body && world.timestep > 0) {
+            const v4 = vehicle4Ref.current;
+            const b4 = v4.body;
+            const pos4 = b4.translation();
+            const quat4 = v4.currQuat;
+            const vel4 = b4.linvel();
+            const angVel4 = b4.angvel();
+            const t = state.clock.elapsedTime;
+            const dt = world.timestep;
+            const hullDraft = 0.85;
+            const cornerOffsets: readonly [number, number, number][] = [
+                [-0.95, -0.35, 1.9],
+                [0.95, -0.35, 1.9],
+                [-0.95, -0.35, -1.9],
+                [0.95, -0.35, -1.9],
+            ];
+            let subSum = 0;
+            const maxCornerBuoyancy = b4.mass() * 9.81 * 0.58; // 2.32x displacement reserve across 4 corners -> equilibrium at ~43% draft!
+            for (const [cx, cy, cz] of cornerOffsets) {
+                buoyancyCornerWorld.current.set(cx, cy, cz).applyQuaternion(quat4).add(pos4);
+                const waterY = sampleSpeedwayWaterHeight(buoyancyCornerWorld.current.x, buoyancyCornerWorld.current.z, t);
+                if (waterY === null) continue;
+                const depth = waterY - buoyancyCornerWorld.current.y;
+                if (depth <= 0) continue;
+                const frac = THREE.MathUtils.clamp(depth / hullDraft, 0, 1);
+                subSum += frac;
+                const pointVy =
+                    vel4.y +
+                    angVel4.x * (buoyancyCornerWorld.current.z - pos4.z) -
+                    angVel4.z * (buoyancyCornerWorld.current.x - pos4.x);
+                const upForce = Math.max(0, frac * maxCornerBuoyancy - pointVy * b4.mass() * 1.45 * frac);
+                buoyancyImpulse.current.set(0, upForce * dt, 0);
+                b4.applyImpulseAtPoint(buoyancyImpulse.current, buoyancyCornerWorld.current, true);
+            }
+            const submergedFraction = subSum / 4;
+            if (submergedFraction > 0) {
+                // Quadratic water hull drag along velocity
+                const speed = Math.hypot(vel4.x, vel4.y, vel4.z);
+                buoyancyDrag.current
+                    .set(vel4.x, vel4.y * 1.6, vel4.z)
+                    .multiplyScalar(-b4.mass() * (0.35 + speed * 0.08) * submergedFraction * dt);
+                b4.applyImpulse(buoyancyDrag.current, true);
+            }
+
+            // Measure individual 0..1 disk immersion on each ThrustPropeller (radius = 0.5 m -> s = 0.5 right when hub touches surface!)
+            const propRadius = 0.5;
+            const byName = vehicle4NozzleSubmerged.current;
+            let propSubSum = 0;
+            let propCount = 0;
+            v4.propellersInfo.forEach((infoRef) => {
+                const info = infoRef.current;
+                if (!info.name) return;
+                buoyancyCornerWorld.current.copy(info.thrustPos).applyQuaternion(quat4).add(pos4);
+                const waterY = sampleSpeedwayWaterHeight(buoyancyCornerWorld.current.x, buoyancyCornerWorld.current.z, t);
+                const sub =
+                    waterY === null
+                        ? 0
+                        : THREE.MathUtils.clamp((waterY - (buoyancyCornerWorld.current.y - propRadius)) / (2 * propRadius), 0, 1);
+                byName[info.name] = sub;
+                if (info.lz > 0) {
+                    propSubSum += sub;
+                    propCount += 1;
+                }
+            });
+            v4.setWaterState({
+                submergedFraction,
+                nozzleSubmerged: propCount > 0 ? propSubSum / propCount : submergedFraction,
+                nozzleSubmergedByName: byName,
+            });
+        }
 
     })
 
@@ -1066,6 +1201,106 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     }}
                 />
             </EcctrlVehicle >
+
+            {/* Vehicle 4: Amphibious Twin-Screw 4x4 (ShapeCastWheel on land + Water-Gated Surface-Piercing ThrustPropellers in water!) */}
+            <EcctrlVehicle
+                ref={vehicle4Ref}
+                position={[vehicle4InitPosition.x, vehicle4InitPosition.y, vehicle4InitPosition.z]}
+                rotation={[vehicle4InitRotation.x, vehicle4InitRotation.y, vehicle4InitRotation.z]}
+                carConfig={{ engineHorsepower: 85, engineMaxRPM: 5800, gearRatios: [12, 7.5, 5], maxSteerAngle: Math.PI / 5.5 }}
+                waterConfig={EcctrlVehicle4WaterConfig}
+                linearDamping={0.05}
+                angularDamping={0.22}
+                canSleep={false}
+                enable={!paused}
+            >
+                <CuboidCollider args={[1.05, 0.38, 2.35]} position={[0, 0.08, 0]} density={160} />
+                <mesh
+                    castShadow
+                    receiveShadow
+                    geometry={vehicleModels.nodes.VehicleBody4.geometry}
+                    material={vehicleModels.materials.GridTexture}
+                    position={[0, 0.08, 0]}
+                />
+
+                {/* Retracted-clearance amphibious ShapeCastWheels */}
+                <ShapeCastWheel enable={!paused} steerWheel brakeWheel driveWheel springK={9500} dampingC={1100} maxBrakeTorque={900} position={[1.05, -0.15, 1.45]}>
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                </ShapeCastWheel>
+                <ShapeCastWheel enable={!paused} steerWheel brakeWheel driveWheel springK={9500} dampingC={1100} maxBrakeTorque={900} position={[-1.05, -0.15, 1.45]}>
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                </ShapeCastWheel>
+                <ShapeCastWheel enable={!paused} driveWheel brakeWheel springK={9500} dampingC={1100} maxBrakeTorque={1100} position={[1.05, -0.15, -1.45]}>
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                </ShapeCastWheel>
+                <ShapeCastWheel enable={!paused} driveWheel brakeWheel springK={9500} dampingC={1100} maxBrakeTorque={1100} position={[-1.05, -0.15, -1.45]}>
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                </ShapeCastWheel>
+
+                {/* Counter-rotating twin stern marine screws (+Z thrust, torqueRatio=0.28 for half-submerged paddle bite!) + astern reverse pair */}
+                <ThrustPropeller
+                    name="port"
+                    enable={!paused}
+                    position={[0.62, -0.22, -2.42]}
+                    rotation={[Math.PI / 2, 0, 0]}
+                    maxThrust={9500}
+                    boostMultiplier={1.75}
+                    torqueRatio={0.28}
+                    debuggerScale={0.55}
+                    debuggerArrowScale={2.5}
+                >
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                </ThrustPropeller>
+                <ThrustPropeller
+                    name="stbd"
+                    enable={!paused}
+                    invertTorque
+                    position={[-0.62, -0.22, -2.42]}
+                    rotation={[Math.PI / 2, 0, 0]}
+                    maxThrust={9500}
+                    boostMultiplier={1.75}
+                    torqueRatio={0.28}
+                    debuggerScale={0.55}
+                    debuggerArrowScale={2.5}
+                >
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                </ThrustPropeller>
+                <ThrustPropeller
+                    name="revPort"
+                    enable={!paused}
+                    debug={false}
+                    showPropellerModel={false}
+                    position={[0.62, -0.22, -2.42]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    maxThrust={9500}
+                    torqueRatio={0}
+                />
+                <ThrustPropeller
+                    name="revStbd"
+                    enable={!paused}
+                    debug={false}
+                    showPropellerModel={false}
+                    position={[-0.62, -0.22, -2.42]}
+                    rotation={[-Math.PI / 2, 0, 0]}
+                    maxThrust={9500}
+                    torqueRatio={0}
+                />
+
+                <CylinderCollider sensor args={[0.45, 1.7]} position={[0, 0.2, 0]} mass={0}
+                    onIntersectionEnter={(e) => {
+                        if (e.colliderObject && e.colliderObject.name === "character-capsule-collider") {
+                            ableToAccessVehicle4.current = true;
+                            updateVehicleAccessTarget();
+                        }
+                    }}
+                    onIntersectionExit={(e) => {
+                        if (e.colliderObject && e.colliderObject.name === "character-capsule-collider") {
+                            ableToAccessVehicle4.current = false;
+                            updateVehicleAccessTarget();
+                        }
+                    }}
+                />
+            </EcctrlVehicle>
         </>
     )
 }
