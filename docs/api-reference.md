@@ -270,6 +270,11 @@ export type VehicleInput = {
   steerRight?: boolean;
   brake?: boolean;
 
+  /** Signed continuous demand in [-1, 1], currently consumed by water propulsion. */
+  throttle?: number;
+  /** Forward boost modifier, currently consumed by water propulsion. */
+  boost?: boolean;
+
   throttleUp?: boolean;
   throttleDown?: boolean;
   yawLeft?: boolean;
@@ -292,6 +297,16 @@ Car input:
 | `steerLeft` / `steerRight` | Steering demand. |
 | `brake` | Brake demand. |
 | `joystickL.x` | Steering input. In car control it is subtracted from the digital steer value. |
+
+Water propulsion input:
+
+| Field | Meaning |
+| --- | --- |
+| `throttle` | Optional signed continuous demand. When present, it replaces the boolean/joystick throttle fallback. Values are clamped to `[-1, 1]`. |
+| `boost` | Applies the propeller's `boostMultiplier` to positive forward demand while submerged. |
+| `brake` | Suppresses propeller thrust and engages longitudinal water drag. |
+
+The land-car path currently derives drive demand from `forward`, `backward`, `brake`, and steering fields; it does not consume continuous `throttle` or `boost`.
 
 Drone input:
 
@@ -406,7 +421,7 @@ Methods:
 | `resetMovement` | `() => void` | Resets all vehicle movement and joystick inputs to neutral. |
 | `setTarget` | `(pos?: THREE.Vector3, dir?: THREE.Vector3) => void` | Updates position-mode target position and/or heading. |
 | `setGear` | `(gearIndex: number) => void` | Sets manual gear index. Index is clamped to the available gear range. |
-| `setWaterState` | `(state: WaterState) => void` | Updates hull `submergedFraction`, `nozzleSubmerged`, and optional `nozzleSubmergedByName`. |
+| `setWaterState` | `(state: WaterState) => void` | Updates hull `submergedFraction`, `nozzleSubmerged`, and optional `nozzleSubmergedByName`. Per-propeller overrides are keyed by the `ThrustPropeller`'s `name`. |
 
 ### WheelsInfoType And PropellersInfoType
 
@@ -592,6 +607,7 @@ Propeller thrust defaults target light/default-density bodies. Heavy drones need
 | `enable` | `boolean` | `true` | Skips propeller update when false. |
 | `name` | `string` | `""` | Optional user label copied into `PropellerInfoType`. |
 | `maxThrust` | `number` | `500` | Max thrust force potential. |
+| `boostMultiplier` | `number` | `1` | Positive forward-demand multiplier used by water propulsion when `input.boost` is active. |
 | `torqueRatio` | `number` | `0.6` | Reaction torque strength relative to thrust. |
 | `invertThrust` | `boolean` | `false` | Inverts thrust direction. |
 | `invertTorque` | `boolean` | `false` | Inverts reaction torque direction. |
@@ -1044,4 +1060,4 @@ useFrame(() => {
 
 ## Version Notes
 
-This document targets `ecctrl@2.0.0`.
+This document targets `@pinkaphant/ecctrl@2.0.4-beta.13`, including the canonical vehicle water-propulsion additions, continuous water throttle and boost input, and per-propeller `boostMultiplier`.
