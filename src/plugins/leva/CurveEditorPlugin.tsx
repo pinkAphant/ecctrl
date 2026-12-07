@@ -567,7 +567,7 @@ const CurveEditorCanvasComponent = () => {
             <br />
             {/* Numeric controls mirror the canvas state for precise editing. */}
             <Row input>
-                <Label>Smaples</Label>
+                <Label>Samples</Label>
                 <CurveVectorInput
                     id={id}
                     value={{ samples: samples }}

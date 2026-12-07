@@ -542,7 +542,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         let totalWheelRPM = 0
         let totalDriveTorqueWeight = 0
         wheels.forEach((wheel) => {
-            if (!wheel.current.driveWheel) return
+            if (wheel.current.enable === false || !wheel.current.driveWheel) return
             const driveTorqueWeight = Math.max(0, wheel.current.driveTorqueWeight ?? 1)
             totalWheelRPM += Math.abs(wheel.current.wheelAngVel) * 60 / (Math.PI * 2) * driveTorqueWeight
             totalDriveTorqueWeight += driveTorqueWeight
@@ -562,7 +562,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         } else if (engineRPM.current < carControlConfig.shiftDownRPM && gearIndex.current > 0) {
             setGear(gearIndex.current - 1)
         }
-    }, [carControlConfig.shiftDownRPM, carControlConfig.shiftUpRPM, carControlConfig.transmissionMode, gearRatios.length, setGear, world.timestep])
+    }, [carControlConfig.shiftDownRPM, carControlConfig.shiftUpRPM, carControlConfig.transmissionMode, gearRatios.length, setGear, world])
 
     // Velocity based control logics
     const velocityBasedCarControl = useCallback((input: VehicleInput, wheels: WheelsInfoType) => {
@@ -573,6 +573,12 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         // Apply drive/brake/steer demand to wheels
         wheels.forEach((wheel) => {
+            if (wheel.current.enable === false) {
+                wheel.current.setDriveDemand?.(0)
+                wheel.current.setBrakeDemand?.(0)
+                wheel.current.setSteerDemand?.(0)
+                return
+            }
             if (wheel.current.driveWheel && wheel.current.setDriveDemand) wheel.current.setDriveDemand(driveIn)
             if (wheel.current.brakeWheel && wheel.current.setBrakeDemand) wheel.current.setBrakeDemand(brakeIn)
             if (wheel.current.steerWheel && wheel.current.setSteerDemand) wheel.current.setSteerDemand(steerIn)
@@ -587,7 +593,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (body.isSleeping()) {
             for (const wheel of wheels.values()) {
                 const w = wheel.current
-                if (!w.rayHit) continue
+                if (w.enable === false || !w.rayHit) continue
                 if (w.isOnPlatform || Math.abs(w.wheelLinVel) > 1e-4) {
                     body.wakeUp()
                     return
@@ -597,7 +603,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         }
 
         wheels.forEach((wheel) => {
-            if (!wheel.current.rayHit) return
+            if (wheel.current.enable === false || !wheel.current.rayHit) return
             // Apply suspension at the support point to avoid contact-patch jacking during steering.
             body.applyImpulseAtPoint(wheel.current.floatImp, wheel.current.supPos, false)
             body.applyImpulseAtPoint(wheel.current.lngFricImp, wheel.current.rayHitPos, false)
@@ -657,6 +663,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         let sumLX = 0, sumLY = 0, sumLZ = 0
         let sumAX = 0, sumAY = 0, sumAZ = 0
         propellers.forEach(p => {
+            if (p.current.enable === false) return
             sumLX += p.current.lx
             sumLY += p.current.ly
             sumLZ += p.current.lz
@@ -778,6 +785,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             let shouldWake = false
             for (const propeller of propellers.values()) {
                 const info = propeller.current
+                if (info.enable === false) continue
                 const finalThrottle = computePropellerFinalThrottle(info, maxSafeMix)
                 if (Math.abs(finalThrottle - info.throttle) > 1e-4) {
                     shouldWake = true
@@ -791,6 +799,13 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         propellers.forEach((propeller) => {
             const info = propeller.current
+            if (info.enable === false) {
+                info.finalThrottle = 0
+                info.setThrottle?.(0)
+                info.thrustImpulse.set(0, 0, 0)
+                info.torqueImpulse.set(0, 0, 0)
+                return
+            }
             const finalThrottle = computePropellerFinalThrottle(info, maxSafeMix)
 
             // Pass the finalThrottle to each propeller component for visualization 
@@ -817,7 +832,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const applyAirDrag = useCallback((body: RapierRigidBody) => {
         airDragImpulse.current.copy(vehicleLinVel.current).multiplyScalar(-droneControlConfig.airDragFactor * world.timestep)
         body.applyImpulse(airDragImpulse.current, false)
-    }, [droneControlConfig.airDragFactor, world.timestep])
+    }, [droneControlConfig.airDragFactor, world])
 
     // Main drone control application function
     const applyDroneControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
@@ -877,6 +892,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             const localSub = clamp(
                 (info.name ? ws.nozzleSubmergedByName?.[info.name] : undefined) ??
+                ws.nozzleSubmergedByName?.[info.id] ??
                 ws.nozzleSubmerged ??
                 ws.submergedFraction,
                 0,
@@ -933,11 +949,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (ws.submergedFraction > 0) {
             const authority = clamp(ws.submergedFraction * 4, 0, 1)
             waterLocalVel.current.copy(vehicleLinVel.current).applyQuaternion(vehicleInvertQuat.current)
-            const latSpeed = waterLocalVel.current.x * waterControlConfig.lateralDragFactor
-            const brakeSpeed = input.brake ? waterLocalVel.current.z * waterControlConfig.brakeDragFactor : 0
+            const latDamp = 1 - Math.exp(-Math.max(0, waterControlConfig.lateralDragFactor) * dt)
+            const brakeDamp = input.brake ? 1 - Math.exp(-Math.max(0, waterControlConfig.brakeDragFactor) * dt) : 0
             waterHullImpulse.current
-                .set(-latSpeed, 0, -brakeSpeed)
-                .multiplyScalar(body.mass() * (1 - Math.exp(-dt)) * authority)
+                .set(-waterLocalVel.current.x * latDamp, 0, -waterLocalVel.current.z * brakeDamp)
+                .multiplyScalar(body.mass() * authority)
                 .applyQuaternion(vehicleQuat.current)
             if (waterHullImpulse.current.lengthSq() > 1e-12) {
                 body.applyImpulse(waterHullImpulse.current, false)
@@ -952,7 +968,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 body.applyTorqueImpulse(waterYawTorque.current, false)
             }
         }
-    }, [waterControlConfig, world.timestep])
+    }, [waterControlConfig, world])
 
     /**
      * 

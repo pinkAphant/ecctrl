@@ -145,7 +145,33 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     movementState.current.jump = false;
   }, [])
   const setLockForward = useCallback((lock: boolean) => isLockForward.current = lock, []);
+  useEffect(() => { isLockForward.current = lockForward; }, [lockForward]);
   const setForwardDir = useCallback((dir: THREE.Vector3) => forwardDirection.current.copy(dir), [])
+
+  /**
+   * Gravity controls preset
+   */
+  const gravityField = useCustomGravity((state) => state.gravityField)
+  const applyGravityField = useCustomGravity((state) => state.applyGravityField)
+  const isZeroGravity = useRef<boolean>(false)
+  const upAxis = useRef<THREE.Vector3>(new THREE.Vector3(0, 1, 0));
+  const referenceUpAxis = useMemo(() => useCharacterUpAxis ? characterYAxis.current : upAxis.current, [useCharacterUpAxis])
+  const referenceGravity = useRef<THREE.Vector3>(new THREE.Vector3());
+  const referenceGravityMag = useRef<number>(0);
+  const referenceGravityDir = useRef<THREE.Vector3>(new THREE.Vector3(0, -1, 0));
+  const gravityDir = useRef<THREE.Vector3>(new THREE.Vector3(0, -1, 0));
+  const gravityInitialized = useRef<boolean>(false);
+  if (!gravityInitialized.current) {
+    gravityInitialized.current = true;
+    if (enableCustomGravity) referenceGravity.current.copy(gravityField(referenceGravity.current.set(0, 0, 0)));
+    else referenceGravity.current.set(world.gravity.x, world.gravity.y, world.gravity.z);
+    referenceGravityMag.current = referenceGravity.current.length();
+    if (referenceGravityMag.current > 0) referenceGravityDir.current.copy(referenceGravity.current).divideScalar(referenceGravityMag.current);
+    gravityDir.current.copy(referenceGravityDir.current);
+    upAxis.current.copy(gravityDir.current).negate();
+  }
+  const slerpRef = useRef(createSlerpVec3());
+
   useImperativeHandle(ref, () => ({
     get body() { return characterRef.current! },
     get collider() { return characterColliderRef.current! },
@@ -189,21 +215,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     resetMovement,
     setLockForward,
     setForwardDir,
-  }), [resetMovement, setForwardDir, setLockForward, setMovement]);
-
-  /**
-   * Gravity controls preset
-   */
-  const gravityField = useCustomGravity((state) => state.gravityField)
-  const applyGravityField = useCustomGravity((state) => state.applyGravityField)
-  const isZeroGravity = useRef<boolean>(false)
-  const upAxis = useRef<THREE.Vector3>(new THREE.Vector3());
-  const referenceUpAxis = useMemo(() => useCharacterUpAxis ? characterYAxis.current : upAxis.current, [useCharacterUpAxis])
-  const referenceGravity = useRef<THREE.Vector3>(new THREE.Vector3());
-  const referenceGravityMag = useRef<number>(0);
-  const referenceGravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
-  const gravityDir = useRef<THREE.Vector3>(new THREE.Vector3());
-  const slerpRef = useRef(createSlerpVec3());
+  }), [referenceUpAxis, resetMovement, setForwardDir, setLockForward, setMovement]);
 
   /**
    * Controls preset
@@ -247,6 +259,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
   // Fall preset
   const isFalling = useRef<boolean>(false)
   const initialGravityScale = useRef(props.gravityScale ?? 1)
+  useEffect(() => { initialGravityScale.current = props.gravityScale ?? 1; }, [props.gravityScale]);
   // Friction preset
   const dragFrictionImpulse = useRef<THREE.Vector3>(new THREE.Vector3());
 
@@ -429,7 +442,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     if (!useCustomForward) {
       camera.getWorldDirection(forwardDirection.current)
       camRightDirection.current.crossVectors(forwardDirection.current, camera.up).normalize();
-      forwardDirection.current.crossVectors(referenceUpAxis, camRightDirection.current);
+      forwardDirection.current.crossVectors(referenceUpAxis, camRightDirection.current).normalize();
       rightwardDirection.current.crossVectors(forwardDirection.current, referenceUpAxis).normalize();
     } else {
       forwardDirection.current.projectOnPlane(referenceUpAxis).normalize();
@@ -1094,7 +1107,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         // If no last input, keep character facing forward direction
         if (lastInputDir.current.lengthSq() === 0) lastInputDir.current.copy(characterZAxis.current);
         // If there is no input, keep character at last input direction or with moving platform angvel
-        if (!isZeroGravity.current) turnCharacter(characterBody, (isOnMovingObject.current && followPlatform) ? lastInputDir.current.applyQuaternion(turnOnYQuat.current) : lastInputDir.current, frameRateCorrection)
+        if (!isZeroGravity.current) turnCharacter(characterBody, (isOnMovingObject.current && followPlatform) ? lastInputDir.current.applyQuaternion(turnOnYQuat.current).normalize() : lastInputDir.current, frameRateCorrection)
         // Keep moving direction same as last input direction
         movingDirection.current.copy(lastInputDir.current)
       }

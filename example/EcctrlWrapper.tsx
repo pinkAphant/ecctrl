@@ -18,9 +18,10 @@ import { SPEEDWAY_WATER_BASIN, sampleSpeedwayWaterHeight } from "./map/SpeedwayM
 type EcctrlWrapperProps = {
     paused?: boolean;
     timeScale?: number | RefObject<number>;
+    activeMap?: string;
 }
 
-export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlWrapperProps) {
+export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap }: EcctrlWrapperProps) {
     /**
      * Three.js scene reference
      */
@@ -175,8 +176,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     console.log(`Exiting Vehicle 1`);
                     vehicle1Ref.current.resetMovement();
                     computeExitTransform(vehicle1Ref.current, vehicle1Ref.current.bodyXAxis, 1.5);
-                    setRespawnPos(playerExitPos.current);
-                    setRespawnRot(playerExitRot.current);
+                    setRespawnPos(playerExitPos.current.clone());
+                    setRespawnRot(playerExitRot.current.clone());
                     setActiveController("ecctrl");
                     setVehicleAccessTarget(null);
                 }
@@ -186,8 +187,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     console.log(`Exiting Vehicle 2`);
                     vehicle2Ref.current.resetMovement();
                     computeExitTransform(vehicle2Ref.current, vehicle2Ref.current.bodyXAxis, 1.5);
-                    setRespawnPos(playerExitPos.current);
-                    setRespawnRot(playerExitRot.current);
+                    setRespawnPos(playerExitPos.current.clone());
+                    setRespawnRot(playerExitRot.current.clone());
                     setActiveController("ecctrl");
                     setVehicleAccessTarget(null);
                 }
@@ -197,8 +198,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     console.log(`Exiting Vehicle 3`);
                     vehicle3Ref.current.resetMovement();
                     computeExitTransform(vehicle3Ref.current, vehicle3Ref.current.upAxis, 1.5);
-                    setRespawnPos(playerExitPos.current);
-                    setRespawnRot(playerExitRot.current);
+                    setRespawnPos(playerExitPos.current.clone());
+                    setRespawnRot(playerExitRot.current.clone());
                     setActiveController("ecctrl");
                     setVehicleAccessTarget(null);
                 }
@@ -208,8 +209,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                     console.log(`Exiting Vehicle 4`);
                     vehicle4Ref.current.resetMovement();
                     computeExitTransform(vehicle4Ref.current, vehicle4Ref.current.bodyXAxis, 1.6);
-                    setRespawnPos(playerExitPos.current);
-                    setRespawnRot(playerExitRot.current);
+                    setRespawnPos(playerExitPos.current.clone());
+                    setRespawnRot(playerExitRot.current.clone());
                     setActiveController("ecctrl");
                     setVehicleAccessTarget(null);
                 }
@@ -242,7 +243,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             }
         })
         cameraCollisionMeshes.current = meshes
-    }, [scene])
+    }, [scene, activeMap])
 
     /**
      * keyboard controls setup
@@ -309,6 +310,13 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
         return unsubscribeButtons
     }, [handleVehicleAccess]);
 
+    const wakeTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+    const clearWakeTimeouts = useCallback(() => {
+        wakeTimeoutsRef.current.forEach((id) => clearTimeout(id));
+        wakeTimeoutsRef.current = [];
+    }, []);
+
     /**
      * Character sleep function
      */
@@ -318,7 +326,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
         if (document.visibilityState === "hidden") {
             body.sleep();
         } else {
-            setTimeout(() => body.wakeUp(), 1000);
+            wakeTimeoutsRef.current.push(setTimeout(() => body.wakeUp(), 1000));
         }
     }, [])
 
@@ -326,13 +334,16 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
      * Vehicle sleep function
      */
     const sleepVehicle = useCallback(() => {
-        const body = vehicle1Ref.current?.body;
-        if (!body) return;
-        if (document.visibilityState === "hidden") {
-            body.sleep();
-        } else {
-            setTimeout(() => body.wakeUp(), 1000);
-        }
+        const vehicleRefs = [vehicle1Ref, vehicle2Ref, vehicle3Ref, vehicle4Ref];
+        vehicleRefs.forEach((vRef) => {
+            const body = vRef.current?.body;
+            if (!body) return;
+            if (document.visibilityState === "hidden") {
+                body.sleep();
+            } else {
+                wakeTimeoutsRef.current.push(setTimeout(() => body.wakeUp(), 1000));
+            }
+        });
     }, [])
 
     /**
@@ -340,14 +351,16 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
      */
     useEffect(() => {
         const handleVisibilityChange = () => {
+            clearWakeTimeouts();
             sleepCharacter()
             sleepVehicle()
         }
         window.addEventListener("visibilitychange", handleVisibilityChange);
         return () => {
+            clearWakeTimeouts();
             window.removeEventListener("visibilitychange", handleVisibilityChange);
         }
-    }, [])
+    }, [clearWakeTimeouts, sleepCharacter, sleepVehicle])
 
     /**
      * Debug settings
@@ -364,7 +377,13 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
         { collapsed: true }
     );
     // Ecctrl settings
-    const { groundDetection: ecctrlGroundDetection, animatedCharacter, ...EcctrlDebugSettings } = useControls(
+    const {
+        groundDetection: ecctrlGroundDetection,
+        animatedCharacter,
+        useCameraForward,
+        useCharacterUpForForward,
+        ...EcctrlDebugSettings
+    } = useControls(
         "Ecctrl Settings",
         {
             ResetPlayer: button(() => {
@@ -405,7 +424,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 slopeJumpFactor: { value: 0, step: 0.01, min: 0, max: 1 },
                 airDragFactor: { value: 0.1, step: 0.01, min: 0, max: 1 },
                 slideGripFactor: { value: 0.5, step: 0.01, min: 0, max: 1 },
-                liftGripFactor: { value: 0.16, step: 0.01, min: 0, max: 1 },
                 fallingGravityScale: { value: 3, step: 0.01, min: 0, max: 20 },
                 fallingMaxVel: { value: 20, step: 0.01, min: 0, max: 100 },
                 enableToggleRun: true,
@@ -707,7 +725,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 airDragFactor: { value: 0.2, step: 0.01, min: 0, max: 1 },
                 TILT_P: { value: 15, step: 0.1, min: 0, max: 30 },
                 TILT_D: { value: 3, step: 0.1, min: 0, max: 30 },
-                YAW_P: { value: 4, step: 0.01, min: 0, max: 10 },
+                YAW_POS_P: { value: 6, step: 0.01, min: 0, max: 20 },
+                YAW_VEL_P: { value: 4, step: 0.01, min: 0, max: 20 },
                 VERT_POS_P: { value: 900, step: 0.1, min: 0, max: 1000 },
                 VERT_POS_D: { value: 700, step: 0.1, min: 0, max: 1000 },
                 HORIZ_POS_P: { value: 500, step: 0.1, min: 0, max: 1000 },
@@ -919,10 +938,11 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
 
         // Update camera follow target and up direction
         if (cameraControlsRef.current && followPlayer) {
+            const clampedDelta = Math.min(delta, 0.1);
             // Move camera pivot to target position
             cameraControlsRef.current.moveTo(cameraTarget.current.x, cameraTarget.current.y, cameraTarget.current.z, true)
             // Lerp camera up direction
-            state.camera.up.lerp(cameraUp.current, 0.1);
+            state.camera.up.lerp(cameraUp.current, 1 - Math.exp(-6 * clampedDelta)).normalize();
             // Update camera controls up direction
             cameraControlsRef.current.setUp(state.camera.up)
         }
@@ -971,7 +991,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 if (Math.abs(dot) < 1e-10) dot = 0 // prevent dot=-0
                 const angle = Math.atan2(cameraTurnCrossAxis.current.dot(cameraUp.current), dot);
                 // Apply rotation to camera controls
-                cameraControlsRef.current.rotate(angle * 5 * delta, 0, true)
+                cameraControlsRef.current.rotate(angle * (1 - Math.exp(-5 * Math.min(delta, 0.1))), 0, true)
             }
         }
 
@@ -1058,6 +1078,8 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             {activeController === "ecctrl" && <Ecctrl
                 ref={ecctrlRef}
                 {...EcctrlDebugSettings}
+                useCustomForward={!useCameraForward}
+                useCharacterUpAxis={useCharacterUpForForward}
                 groundDetection={ecctrlGroundDetection}
                 enable={!paused && EcctrlDebugSettings.enable}
                 position={respawnPos}

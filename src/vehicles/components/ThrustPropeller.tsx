@@ -129,10 +129,18 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         ay: 0,
         az: 0,
     })
+    propellerInfo.current.name = name
+    propellerInfo.current.enable = enable
+    propellerInfo.current.debug = debug
+    propellerInfo.current.maxThrust = maxThrust
+    propellerInfo.current.boostMultiplier = boostMultiplier
+    propellerInfo.current.torqueRatio = torqueRatio
+    propellerInfo.current.invertThrust = invertThrust
+    propellerInfo.current.invertTorque = invertTorque
     useEffect(() => {
         vehicleValue?.regPropeller(propellerInfo)
         return () => vehicleValue?.unregPropeller(propellerId)
-    }, [vehicleValue])
+    }, [vehicleValue, propellerId])
 
     /**
      * Debug indicators preset
@@ -308,7 +316,21 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     useFrame(() => {
         const vehicleBody = vehicleValue?.body.current
         // Early return if no vehicle body or not enabled
-        if (!vehicleBody || !enable) return
+        if (!vehicleBody) return
+        if (!enable) {
+            throttle.current = 0
+            propellerInfo.current.throttle = 0
+            propellerInfo.current.finalThrottle = 0
+            propellerInfo.current.lx = 0
+            propellerInfo.current.ly = 0
+            propellerInfo.current.lz = 0
+            propellerInfo.current.ax = 0
+            propellerInfo.current.ay = 0
+            propellerInfo.current.az = 0
+            propellerInfo.current.thrustImpulse.set(0, 0, 0)
+            propellerInfo.current.torqueImpulse.set(0, 0, 0)
+            return
+        }
 
         // Correct frame rate difference
         const frameRateCorrection = 60 * world.timestep

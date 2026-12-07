@@ -96,7 +96,7 @@ export default function Experience() {
 
         <KeyboardControls map={EcctrlKeyboardMap}>
           {/* Ecctrl controller wrapper, include: camera control, vehicle control, animation control  */}
-          <EcctrlWrapper paused={pausedPhysics} timeScale={timeScale} />
+          <EcctrlWrapper paused={pausedPhysics} timeScale={timeScale} activeMap={activeMap} />
         </KeyboardControls>
 
         {/* Active map */}

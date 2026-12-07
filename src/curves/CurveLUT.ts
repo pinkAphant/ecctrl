@@ -82,20 +82,22 @@ function evalMultiPointCurveAtX(x: number, points: CurvePoint[]) {
 
 export function bakeCurveLUT(points: CurvePoint[], samples: number = 50): CurveLUT {
   if (points.length < 2) throw new Error("Curve needs at least 2 points");
+  const safeSamples = Math.max(2, Math.floor(samples));
   const sortedPoints = [...points].sort((a, b) => a.x - b.x);
   const xMin = sortedPoints[0].x;
   const xMax = sortedPoints[sortedPoints.length - 1].x;
-  const lut = new Float32Array(samples);
-  for (let i = 0; i < samples; i++) {
-    const u = i / (samples - 1);
+  const lut = new Float32Array(safeSamples);
+  for (let i = 0; i < safeSamples; i++) {
+    const u = i / (safeSamples - 1);
     const x = xMin + u * (xMax - xMin);
     lut[i] = evalMultiPointCurveAtX(x, sortedPoints);
   }
-  return { lut, xMin, xMax, samples };
+  return { lut, xMin, xMax, samples: safeSamples };
 }
 
 export function evaluateCurveLUT(x: number, curve: CurveLUT) {
   const { lut, xMin, xMax, samples } = curve;
+  if (!Number.isFinite(x) || !(xMax > xMin)) return lut[0];
   const u = (x - xMin) / (xMax - xMin);
   if (u <= 0) return lut[0];
   if (u >= 1) return lut[samples - 1];

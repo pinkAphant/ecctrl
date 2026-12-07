@@ -325,9 +325,14 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         setDriveWheelConfig,
         setSteerWheelConfig,
     })
+    wheelInfo.current.enable = enable
+    wheelInfo.current.debug = debug
+    wheelInfo.current.name = name
     wheelInfo.current.driveWheel = driveWheel
     wheelInfo.current.driveTorqueWeight = driveTorqueWeight
     wheelInfo.current.steerWheel = steerWheel
+    wheelInfo.current.brakeWheel = brakeWheel
+    wheelInfo.current.maxBrakeTorque = maxBrakeTorque
 
     /**
      * Register the wheel to vehicle on mount, and unregister on unmount
@@ -846,7 +851,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         wheelRef.current.position.y = THREE.MathUtils.lerp(wheelRef.current.position.y, offsetY, 1 - Math.exp(-wheelModelLerpPosRate * world.timestep))
         // Update with wheel rotation
         modelRef.current.rotation.x += wheelAngVel.current * world.timestep * (wheelModelReversRotation ? -1 : 1)
-    }, [groundDetection, wheelModelRadius, rayLength, rayShapeR, wheelModelLerpPosRate, rayLength, rayShapeR])
+    }, [groundDetection, wheelModelUpdate, wheelModelRadius, rayLength, rayShapeR, wheelModelLerpPosRate, wheelModelReversRotation])
 
     /**
      * Update debug indicators
@@ -917,7 +922,20 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
 
     useFrame(() => {
         // Early exit if no vehicle context or wheel not enabled
-        if (!vehicleValue || !enable) return
+        if (!vehicleValue) return
+        if (!enable) {
+            shapeRayHit.current = null
+            rayHit.current = null
+            rayHitBody.current = null
+            floatingImpulse.current.set(0, 0, 0)
+            lngFrictionImp.current.set(0, 0, 0)
+            latFrictionImp.current.set(0, 0, 0)
+            smoothedLngImpulse.current = 0
+            smoothedLatImpulse.current = 0
+            wheelInfo.current.rayHit = null
+            wheelInfo.current.rayHitBody = null
+            return
+        }
         const vehicleBody = vehicleValue.body.current
         const vehicleGravityMag = vehicleValue.gravityMag.current
 

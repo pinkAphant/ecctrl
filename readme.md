@@ -90,7 +90,7 @@ const keyboardMap = [
 
 export function CharacterScene() {
   return (
-    <Physics>
+    <Physics timeStep="vary">
       <KeyboardControls map={keyboardMap}>
         <Ecctrl>
           <CharacterModel />
@@ -101,10 +101,12 @@ export function CharacterScene() {
 }
 ```
 
+> **Note:** Always set `timeStep="vary"` on `<Physics>`. Ecctrl's controllers run in R3F's `useFrame` and assume one physics step per render frame; Rapier's default fixed `timeStep={1 / 60}` will double-apply or stack impulses on 120Hz+ displays.
+
 For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl apply gravity per body:
 
 ```tsx
-<Physics gravity={[0, 0, 0]}>
+<Physics timeStep="vary" gravity={[0, 0, 0]}>
   <Ecctrl enableCustomGravity>
     <CharacterModel />
   </Ecctrl>
@@ -186,7 +188,7 @@ function GravitySetup() {
 
 export function Scene() {
   return (
-    <Physics gravity={[0, 0, 0]}>
+    <Physics timeStep="vary" gravity={[0, 0, 0]}>
       <GravitySetup />
       <Ecctrl enableCustomGravity>
         <CharacterModel />
@@ -640,7 +642,7 @@ You can drag points, drag tangents, or type exact values. If `leva` is not insta
 
 `TimeControl` manually steps Rapier. This is useful for pause, slow motion, bullet time, and deterministic example controls.
 
-Set `<Physics paused>` and let `TimeControl` step the world:
+Set `<Physics timeStep="vary" paused>` and let `TimeControl` step the world:
 
 ```tsx
 import { Physics } from "@react-three/rapier";
@@ -648,10 +650,12 @@ import { TimeControl } from "ecctrl/time";
 
 const timeScale = useRef(1);
 
-<Physics paused gravity={[0, 0, 0]}>
+<Physics timeStep="vary" paused gravity={[0, 0, 0]}>
   <TimeControl timeScale={timeScale} maxDelta={1 / 30} />
 </Physics>
 ```
+
+Keep `timeStep="vary"` alongside `paused` so `TimeControl`'s `step(dt * scale)` steps once per frame instead of accumulating against Rapier's fixed `1/60` step (which would stack `useFrame` impulses during slow motion or on 120Hz+ displays).
 
 `timeScale` can be a number or a ref. Ref values are useful when the value changes often and you want to avoid React renders.
 

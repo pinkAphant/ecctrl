@@ -48,7 +48,13 @@ class EcctrlCameraControlsImpl extends CameraControlsImpl {
     if (angleBetween > 0) {
       // Compute pivot axes
       this._pivotYAxis.copy(this._oldUp);
-      this._pivotXAxis.crossVectors(this._newUp, this._oldUp).normalize();
+      this._pivotXAxis.crossVectors(this._newUp, this._oldUp);
+      if (this._pivotXAxis.lengthSq() < 1e-10) {
+        if (Math.abs(this._oldUp.x) < 0.9) this._pivotXAxis.set(1, 0, 0);
+        else this._pivotXAxis.set(0, 0, 1);
+        this._pivotXAxis.cross(this._oldUp);
+      }
+      this._pivotXAxis.normalize();
       this._pivotZAxis.crossVectors(this._pivotXAxis, this._pivotYAxis).normalize();
       // Measure angles between newUp and pivot axes
       const upRightPivotAngle = Math.PI / 2 - this._newUp.angleTo(this._pivotXAxis);

@@ -41,6 +41,7 @@ import { CurveEditorPlugin } from "ecctrl/leva";
 ## Common Notes
 
 - Ecctrl components are designed for `@react-three/fiber` and `@react-three/rapier`.
+- **Use `<Physics timeStep="vary">`:** Ecctrl's physics controllers (`Ecctrl`, `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`) run in R3F's `useFrame` (not Rapier's `useBeforePhysicsStep`) and scale impulses using `world.timestep`. Setting `timeStep="vary"` guarantees 1:1 parity (one physics step of `dt` per render frame). With Rapier's default fixed `timeStep={1 / 60}`, running on high-refresh displays (e.g., 120Hz ProMotion) or in slow motion causes `useFrame` to fire on frames where Rapier steps 0 times (or once on frames where Rapier steps multiple times at <60Hz), stacking/double-applying impulses and destabilizing springs, tires, and drones.
 - `Ecctrl` and `EcctrlVehicle` extend Rapier `RigidBodyProps`, so you can pass normal rigid body props such as `position`, `rotation`, `canSleep`, `density`, `gravityScale`, and `userData`.
 - Default controller values are tuned for the default Rapier density/mass scale, roughly `density={1}`. If you use much heavier bodies, such as the demo's `density={200}`, suspension, damping, engine power, braking torque, and thrust values need to be scaled up accordingly.
 - `ShapeCastWheel` and `ThrustPropeller` accept their underlying R3F `group` props through intersection types.
@@ -421,7 +422,7 @@ Methods:
 | `resetMovement` | `() => void` | Resets all vehicle movement and joystick inputs to neutral. |
 | `setTarget` | `(pos?: THREE.Vector3, dir?: THREE.Vector3) => void` | Updates position-mode target position and/or heading. |
 | `setGear` | `(gearIndex: number) => void` | Sets manual gear index. Index is clamped to the available gear range. |
-| `setWaterState` | `(state: WaterState) => void` | Updates hull `submergedFraction`, `nozzleSubmerged`, and optional `nozzleSubmergedByName`. Per-propeller overrides are keyed by the `ThrustPropeller`'s `name`. |
+| `setWaterState` | `(state: WaterState) => void` | Updates hull `submergedFraction`, `nozzleSubmerged`, and optional `nozzleSubmergedByName`. Per-propeller overrides are keyed by the `ThrustPropeller`'s `name` (falling back to `id`). |
 
 ### WheelsInfoType And PropellersInfoType
 
@@ -713,15 +714,17 @@ Import:
 import { TimeControl, type TimeControlProps } from "ecctrl/time";
 ```
 
-Use `TimeControl` with `<Physics paused>` when you want manual physics stepping.
+Use `TimeControl` with `<Physics timeStep="vary" paused>` when you want manual physics stepping.
 
 ```tsx
 const timeScale = useRef(1);
 
-<Physics paused>
+<Physics timeStep="vary" paused>
   <TimeControl timeScale={timeScale} maxDelta={1 / 30} />
 </Physics>
 ```
+
+Omitting `timeStep="vary"` leaves `step(dt * scale)` in Rapier's fixed `1/60` accumulator, causing `useFrame` controllers to stack multiple impulses between physics steps whenever `timeScale < 1` or display refresh rate exceeds 60Hz.
 
 ### TimeControlProps
 
@@ -1060,4 +1063,4 @@ useFrame(() => {
 
 ## Version Notes
 
-This document targets `@pinkaphant/ecctrl@2.0.4-beta.13`, including the canonical vehicle water-propulsion additions, continuous water throttle and boost input, and per-propeller `boostMultiplier`.
+This document targets `@pinkaphant/ecctrl@2.0.4-beta.14`, including the `<Physics timeStep="vary">` requirement, canonical vehicle water-propulsion additions, continuous water throttle and boost input, per-propeller `boostMultiplier`, and controller/example stability fixes.

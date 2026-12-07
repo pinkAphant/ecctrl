@@ -69,7 +69,7 @@ export function EcctrlAnimationStateController({
     ctx.jumpActive = handle.jumpActive;
 
     const nextAnimationState = resolver(ctx);
-    if (currentAnimationState.current !== nextAnimationState) {
+    if (!initialized.current || currentAnimationState.current !== nextAnimationState) {
       useEcctrlAnimationStore.getState().setAnimationState(nextAnimationState);
       onChange?.(nextAnimationState, { ...ctx });
       currentAnimationState.current = nextAnimationState;
