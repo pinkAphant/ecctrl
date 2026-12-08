@@ -304,7 +304,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
      * Vehicle sleep function
      */
     const sleepVehicle = useCallback(() => {
-        const vehicleRefs = [vehicle1Ref, vehicle2Ref, vehicle3Ref, vehicle4Ref];
+        const vehicleRefs = [vehicle1Ref, vehicle3Ref, vehicle4Ref];
         vehicleRefs.forEach((vRef) => {
             const body = vRef.current?.body;
             if (!body) return;
