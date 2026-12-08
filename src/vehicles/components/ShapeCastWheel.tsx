@@ -98,6 +98,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     const fixedYAxis = useMemo(() => new THREE.Vector3(0, 1, 0), [])
     const fixedZAxis = useMemo(() => new THREE.Vector3(0, 0, 1), [])
     const vehiclePos = useRef<THREE.Vector3>(new THREE.Vector3())
+    const vehicleCom = useRef<THREE.Vector3>(new THREE.Vector3())
     const vehicleQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const vehicleInvertQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const vehicleMatrix = useRef<THREE.Matrix4>(new THREE.Matrix4())
@@ -436,6 +437,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      */
     const updateVehicleInfo = useCallback((body: RapierRigidBody) => {
         vehiclePos.current.copy(body.translation());
+        vehicleCom.current.copy(body.worldCom());
         vehicleQuat.current.copy(body.rotation())
         vehicleMatrix.current.compose(vehiclePos.current, vehicleQuat.current, fixedScale)
 
@@ -511,7 +513,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         rayLeftAxis.current.crossVectors(rayUpAxis.current, rayFWDAxis.current).normalize();
 
         // Ray velocity combind with linvel and angvel
-        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehiclePos.current)
+        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehicleCom.current)
         angvelToLinvel.current.crossVectors(vehicleAngVel.current, distFromRayOriginToVehicle.current)
         rayOriginVel.current.copy(vehicleLinVel.current).add(angvelToLinvel.current)
 
@@ -639,7 +641,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             }
 
             // Calculate distance between rayOrigin and moving object
-            movingObjectPosition.current.copy(rayHitBody.current.translation())
+            movingObjectPosition.current.copy(rayHitBody.current.worldCom())
             distanceFromOriginToObjectPoint.current.copy(rayOrigin.current).sub(movingObjectPosition.current);
             // Moving object linear velocity
             movingObjectLinearVelocity.current.copy(rayHitBody.current.linvel())
