@@ -53,11 +53,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
     const ableToAccessVehicle1 = useRef(false)
     const vehicle1InitPosition = useMemo(() => new THREE.Vector3(-12, 2.6, 346.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const vehicle1InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
-    // Vehicle 2: 1998 Crown Victoria P71 on Pole Position under Start/Finish Gantry
-    const vehicle2Ref = useRef<EcctrlVehicleHandle | null>(null);
-    const ableToAccessVehicle2 = useRef(false)
-    const vehicle2InitPosition = useMemo(() => new THREE.Vector3(-12, 2.4, 339.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
-    const vehicle2InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
     // Vehicle 3
     const vehicle3Ref = useRef<EcctrlVehicleHandle | null>(null);
     const ableToAccessVehicle3 = useRef(false)
@@ -81,8 +76,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
 
         if (ableToAccessVehicle1.current) {
             setVehicleAccessTarget({ controller: "vehicle1", label: "Vehicle 1" });
-        } else if (ableToAccessVehicle2.current) {
-            setVehicleAccessTarget({ controller: "vehicle2", label: "98 Crown Vic" });
         } else if (ableToAccessVehicle3.current) {
             setVehicleAccessTarget({ controller: "vehicle3", label: "Drone" });
         } else if (ableToAccessVehicle4.current) {
@@ -99,29 +92,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
      */
     const vehicleModels = useGLTF('/vehicles.glb') as unknown as GLTFResult
     vehicleModels.materials.GridTexture.side = THREE.FrontSide;
-    const crownVicGltf = useGLTF('/crown_vic_98.glb')
-    const { crownVicBody, crownVicWheels } = useMemo(() => {
-        const enableShadows = (root: THREE.Object3D) => {
-            root.traverse((o) => {
-                if ((o as THREE.Mesh).isMesh) {
-                    o.castShadow = true;
-                    o.receiveShadow = false;
-                }
-            });
-            return root;
-        };
-        const bodySrc = crownVicGltf.scene.getObjectByName("CrownVicBody")!;
-        const wheelSrc = crownVicGltf.scene.getObjectByName("CrownVicWheel")!;
-        return {
-            crownVicBody: enableShadows(bodySrc.clone(true)),
-            crownVicWheels: [
-                enableShadows(wheelSrc.clone(true)),
-                enableShadows(wheelSrc.clone(true)),
-                enableShadows(wheelSrc.clone(true)),
-                enableShadows(wheelSrc.clone(true)),
-            ] as const,
-        };
-    }, [crownVicGltf.scene]);
 
     /**
      * Character exit transform calculation function
@@ -151,11 +121,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                 setActiveController("vehicle1");
                 setVehicleAccessTarget(null);
                 ableToAccessVehicle1.current = false;
-            } else if (ableToAccessVehicle2.current) {
-                console.log("Entering Vehicle 2");
-                setActiveController("vehicle2");
-                setVehicleAccessTarget(null);
-                ableToAccessVehicle2.current = false;
             } else if (ableToAccessVehicle3.current) {
                 console.log("Entering Vehicle 3");
                 setActiveController("vehicle3");
@@ -177,17 +142,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                     console.log(`Exiting Vehicle 1`);
                     vehicle1Ref.current.resetMovement();
                     computeExitTransform(vehicle1Ref.current, vehicle1Ref.current.bodyXAxis, 1.5);
-                    setRespawnPos(playerExitPos.current.clone());
-                    setRespawnRot(playerExitRot.current.clone());
-                    setActiveController("ecctrl");
-                    setVehicleAccessTarget(null);
-                }
-                break;
-            case "vehicle2":
-                if (vehicle2Ref.current) {
-                    console.log(`Exiting Vehicle 2`);
-                    vehicle2Ref.current.resetMovement();
-                    computeExitTransform(vehicle2Ref.current, vehicle2Ref.current.bodyXAxis, 1.5);
                     setRespawnPos(playerExitPos.current.clone());
                     setRespawnRot(playerExitRot.current.clone());
                     setActiveController("ecctrl");
