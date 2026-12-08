@@ -1,8 +1,26 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import { useFrame, useThree, type ThreeElements } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
+
+export const SPEEDWAY_MAP_SCALE = 0.5;
+
+const mapPoint = (p: readonly [number, number, number]): [number, number, number] => [
+  p[0] * SPEEDWAY_MAP_SCALE,
+  p[1] * SPEEDWAY_MAP_SCALE,
+  p[2] * SPEEDWAY_MAP_SCALE,
+];
+
+function MapCuboidCollider({ args, position, ...props }: ComponentProps<typeof CuboidCollider>) {
+  const scaledArgs = Array.isArray(args)
+    ? [args[0] * SPEEDWAY_MAP_SCALE, args[1] * SPEEDWAY_MAP_SCALE, args[2] * SPEEDWAY_MAP_SCALE] as [number, number, number]
+    : args;
+  const scaledPosition = Array.isArray(position)
+    ? mapPoint(position as [number, number, number])
+    : position;
+  return <CuboidCollider args={scaledArgs} position={scaledPosition} {...props} />;
+}
 
 const TRACK_RADIUS = 340;
 const TRACK_STRAIGHT_HALF = (2 * 1609.344 - 2 * Math.PI * TRACK_RADIUS) / 4; // ~270.66 m -> exact 2.0-mile oval
@@ -31,11 +49,13 @@ export const SPEEDWAY_WATER_BASIN = Object.freeze({
 
 export function sampleSpeedwayWaterHeight(x: number, z: number, time = 0): number | null {
   const b = SPEEDWAY_WATER_BASIN;
-  if (x < b.xMin || x > b.xMax || z < b.zMin || z > b.zMax) return null;
+  const rawX = x / SPEEDWAY_MAP_SCALE;
+  const rawZ = z / SPEEDWAY_MAP_SCALE;
+  if (rawX < b.xMin || rawX > b.xMax || rawZ < b.zMin || rawZ > b.zMax) return null;
   const ripple =
-    0.055 * Math.sin(x * 0.24 + time * 1.9) +
-    0.035 * Math.cos(z * 0.31 - time * 1.45);
-  return b.waterLevel + ripple;
+    0.055 * Math.sin(rawX * 0.24 + time * 1.9) +
+    0.035 * Math.cos(rawZ * 0.31 - time * 1.45);
+  return (b.waterLevel + ripple) * SPEEDWAY_MAP_SCALE;
 }
 
 function mulberry32(seed: number) {
@@ -1009,6 +1029,29 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
     }
     visualGroup.add(mountains);
 
+    skyDome.userData.noMapScale = true;
+    mountains.userData.noMapScale = true;
+    for (const geometry of [
+      trackGeo,
+      innerCurbGeo,
+      outerCurbGeo,
+      outerWallGeo,
+      innerWallGeo,
+      bowlGeo,
+      pipeGeo,
+      bumpGeo,
+      groundGeo,
+      padGeo,
+      ...rampSpecs.map((ramp) => ramp.geo),
+    ]) {
+      geometry.scale(SPEEDWAY_MAP_SCALE, SPEEDWAY_MAP_SCALE, SPEEDWAY_MAP_SCALE);
+    }
+    visualGroup.traverse((o) => {
+      if (o === visualGroup || o.userData.noMapScale) return;
+      o.position.multiplyScalar(SPEEDWAY_MAP_SCALE);
+      if ((o as THREE.Mesh).isMesh) o.scale.multiplyScalar(SPEEDWAY_MAP_SCALE);
+    });
+
     visualGroup.traverse((o) => {
       o.userData.noCameraCollide = true;
     });
@@ -1040,6 +1083,7 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
     const wb = SPEEDWAY_WATER_BASIN;
     const geo = new THREE.PlaneGeometry(wb.xMax - wb.xMin, wb.zMax - wb.zMin, 40, 24);
     geo.rotateX(-Math.PI / 2);
+    geo.scale(SPEEDWAY_MAP_SCALE, SPEEDWAY_MAP_SCALE, SPEEDWAY_MAP_SCALE);
     return geo;
   }, []);
   const waterBasePos = useMemo(() => {
@@ -1057,12 +1101,12 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
     for (let i = 0; i < pos.count; i += 1) {
       const lx = waterBasePos[i * 3]!;
       const lz = waterBasePos[i * 3 + 2]!;
-      const wx = cx + lx;
-      const wz = cz + lz;
+      const wx = cx + lx / SPEEDWAY_MAP_SCALE;
+      const wz = cz + lz / SPEEDWAY_MAP_SCALE;
       const h =
         0.055 * Math.sin(wx * 0.24 + t * 1.9) +
         0.035 * Math.cos(wz * 0.31 - t * 1.45);
-      pos.setY(i, h);
+      pos.setY(i, h * SPEEDWAY_MAP_SCALE);
     }
     pos.needsUpdate = true;
     waterGeo.computeVertexNormals();
@@ -1086,7 +1130,7 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
       <mesh
         ref={waterMeshRef}
         geometry={waterGeo}
-        position={[wbCenterX, wb.waterLevel, wbCenterZ]}
+        position={mapPoint([wbCenterX, wb.waterLevel, wbCenterZ])}
         receiveShadow
         userData={{ noCameraCollide: true }}
       >
@@ -1111,88 +1155,88 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
       <mesh receiveShadow geometry={built.outerCurbGeo} material={built.mats.curb} userData={{ noCameraCollide: true }} />
 
       {/* 2. Ground & Infield Pad: visual ShapeGeometry meshes + analytic CuboidColliders framing the 44m Bowl & 100x60m Water Basin */}
-      <mesh receiveShadow geometry={built.groundGeo} material={built.mats.ground} position={[0, -0.02, 0]} userData={{ noCameraCollide: true }} />
-      <mesh receiveShadow geometry={built.padGeo} material={built.mats.pad} position={[0, 0.12, 0]} userData={{ noCameraCollide: true }} />
+      <mesh receiveShadow geometry={built.groundGeo} material={built.mats.ground} position={mapPoint([0, -0.02, 0])} userData={{ noCameraCollide: true }} />
+      <mesh receiveShadow geometry={built.padGeo} material={built.mats.pad} position={mapPoint([0, 0.12, 0])} userData={{ noCameraCollide: true }} />
       <RigidBody type="fixed" colliders={false} friction={0.95}>
         {/* East of Bowl (x > -81), split around Water Basin x in [-75, 25], z in [175, 235] */}
-        <CuboidCollider args={[1200, 1.0, 687.5]} position={[1119, -0.88, -512.5]} />
-        <CuboidCollider args={[1200, 1.0, 482.5]} position={[1119, -0.88, 717.5]} />
-        <CuboidCollider args={[3.0, 1.0, 30.0]} position={[-78, -0.88, 205]} />
-        <CuboidCollider args={[1147.0, 1.0, 30.0]} position={[1172, -0.88, 205]} />
+        <MapCuboidCollider args={[1200, 1.0, 687.5]} position={[1119, -0.88, -512.5]} />
+        <MapCuboidCollider args={[1200, 1.0, 482.5]} position={[1119, -0.88, 717.5]} />
+        <MapCuboidCollider args={[3.0, 1.0, 30.0]} position={[-78, -0.88, 205]} />
+        <MapCuboidCollider args={[1147.0, 1.0, 30.0]} position={[1172, -0.88, 205]} />
         {/* West of Bowl (x < -169) */}
-        <CuboidCollider args={[1000, 1.0, 1200]} position={[-1169, -0.88, 0]} />
+        <MapCuboidCollider args={[1000, 1.0, 1200]} position={[-1169, -0.88, 0]} />
         {/* North of Bowl (-169 <= x <= -81, z > -31) */}
-        <CuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, 589]} />
+        <MapCuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, 589]} />
         {/* South of Bowl (-169 <= x <= -81, z < -119) */}
-        <CuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, -739]} />
+        <MapCuboidCollider args={[44, 1.0, 620]} position={[-125, -0.88, -739]} />
 
         {/* Water Basin Floor, North/South Side Walls, & West/East Boat Launch Ramps */}
-        <CuboidCollider args={[wbWidthX / 2, 0.5, wbDepthZ / 2]} position={[wbCenterX, wb.floorY - 0.5, wbCenterZ]} />
-        <mesh receiveShadow position={[wbCenterX, wb.floorY - 0.5, wbCenterZ]} material={built.mats.concreteDark} userData={{ noCameraCollide: true }}>
-          <boxGeometry args={[wbWidthX, 1.0, wbDepthZ]} />
+        <MapCuboidCollider args={[wbWidthX / 2, 0.5, wbDepthZ / 2]} position={[wbCenterX, wb.floorY - 0.5, wbCenterZ]} />
+        <mesh receiveShadow position={mapPoint([wbCenterX, wb.floorY - 0.5, wbCenterZ])} material={built.mats.concreteDark} userData={{ noCameraCollide: true }}>
+          <boxGeometry args={mapPoint([wbWidthX, 1.0, wbDepthZ])} />
         </mesh>
         {[-1, 1].map((side) => (
           <group key={`wb-wall-${side}`}>
-            <CuboidCollider
+            <MapCuboidCollider
               args={[wbWidthX / 2, rampRise / 2, 0.4]}
               position={[wbCenterX, wb.floorY + rampRise / 2, wbCenterZ + side * (wbDepthZ / 2 + 0.4)]}
             />
             <mesh
               receiveShadow
-              position={[wbCenterX, wb.floorY + rampRise / 2, wbCenterZ + side * (wbDepthZ / 2 + 0.4)]}
+              position={mapPoint([wbCenterX, wb.floorY + rampRise / 2, wbCenterZ + side * (wbDepthZ / 2 + 0.4)])}
               material={built.mats.concrete}
               userData={{ noCameraCollide: true }}
             >
-              <boxGeometry args={[wbWidthX, rampRise, 0.8]} />
+              <boxGeometry args={mapPoint([wbWidthX, rampRise, 0.8])} />
             </mesh>
           </group>
         ))}
         {/* West Boat Launch Ramp (x: -75 -> -57, sloping down +X into water) */}
-        <CuboidCollider
+        <MapCuboidCollider
           args={[rampHypot / 2, 0.25, wbDepthZ / 2]}
           position={[wb.xMin + wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
           rotation={[0, 0, -rampPitch]}
         />
         <mesh
           receiveShadow
-          position={[wb.xMin + wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          position={mapPoint([wb.xMin + wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ])}
           rotation={[0, 0, -rampPitch]}
           material={built.mats.concrete}
           userData={{ noCameraCollide: true }}
         >
-          <boxGeometry args={[rampHypot, 0.5, wbDepthZ]} />
+          <boxGeometry args={mapPoint([rampHypot, 0.5, wbDepthZ])} />
         </mesh>
         {/* East Boat Launch Ramp (x: 7 -> 25, sloping up +X out of water) */}
-        <CuboidCollider
+        <MapCuboidCollider
           args={[rampHypot / 2, 0.25, wbDepthZ / 2]}
           position={[wb.xMax - wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
           rotation={[0, 0, rampPitch]}
         />
         <mesh
           receiveShadow
-          position={[wb.xMax - wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ]}
+          position={mapPoint([wb.xMax - wb.rampLength / 2, (0.12 + wb.floorY) / 2 - 0.22, wbCenterZ])}
           rotation={[0, 0, rampPitch]}
           material={built.mats.concrete}
           userData={{ noCameraCollide: true }}
         >
-          <boxGeometry args={[rampHypot, 0.5, wbDepthZ]} />
+          <boxGeometry args={mapPoint([rampHypot, 0.5, wbDepthZ])} />
         </mesh>
       </RigidBody>
 
       {/* 3. Pit Wall & 24 Pit Garage Colliders */}
       <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[built.pitWallLen / 2, 0.58, 0.38]} position={[0, 0.65, built.pitWallZ]} />
-        <mesh castShadow receiveShadow position={[0, 0.65, built.pitWallZ]} material={built.mats.concrete}>
-          <boxGeometry args={[built.pitWallLen, 1.16, 0.76]} />
+        <MapCuboidCollider args={[built.pitWallLen / 2, 0.58, 0.38]} position={[0, 0.65, built.pitWallZ]} />
+        <mesh castShadow receiveShadow position={mapPoint([0, 0.65, built.pitWallZ])} material={built.mats.concrete}>
+          <boxGeometry args={mapPoint([built.pitWallLen, 1.16, 0.76])} />
         </mesh>
         {/* Continuous collider behind the 24 Pit Garages */}
-        <CuboidCollider args={[192, 2.8, 5.2]} position={[0, 2.8, built.pitZ - 16]} />
+        <MapCuboidCollider args={[192, 2.8, 5.2]} position={[0, 2.8, built.pitZ - 16]} />
       </RigidBody>
 
       {/* 4. Infield Stunt Park: 44m Bowl, 130m Halfpipe, 3 Jump Ramps, and 9 Bump Strips */}
       <RigidBody type="fixed" colliders="trimesh" friction={0.95}>
-        <mesh receiveShadow geometry={built.bowlGeo} material={built.mats.bowlSurface} position={[BOWL.x, 0.12, BOWL.z]} userData={{ noCameraCollide: true }} />
-        <mesh receiveShadow geometry={built.pipeGeo} material={built.mats.pipeSurface} position={[65, 0.12, -75]} userData={{ noCameraCollide: true }} />
+        <mesh receiveShadow geometry={built.bowlGeo} material={built.mats.bowlSurface} position={mapPoint([BOWL.x, 0.12, BOWL.z])} userData={{ noCameraCollide: true }} />
+        <mesh receiveShadow geometry={built.pipeGeo} material={built.mats.pipeSurface} position={mapPoint([65, 0.12, -75])} userData={{ noCameraCollide: true }} />
         {built.rampSpecs.map((r, idx) => (
           <mesh
             key={`ramp-${idx}`}
@@ -1200,7 +1244,7 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
             receiveShadow
             geometry={r.geo}
             material={r.mat}
-            position={[r.x, 0.12, r.z]}
+            position={mapPoint([r.x, 0.12, r.z])}
             rotation={[0, r.rotation, 0]}
           />
         ))}
@@ -1211,7 +1255,7 @@ export function SpeedwayMap(props: ThreeElements["group"]) {
             receiveShadow
             geometry={built.bumpGeo}
             material={idx % 2 ? built.mats.darkMetal : built.mats.yellowPaint}
-            position={[-80 + idx * 6, 0.12, 95]}
+            position={mapPoint([-80 + idx * 6, 0.12, 95])}
           />
         ))}
       </RigidBody>

@@ -9,15 +9,19 @@ export type VehicleAccessTargetType = {
 export interface controlStoreState {
   activeController: ContorlType;
   vehicleAccessTarget: VehicleAccessTargetType;
+  physicsDebug: boolean;
   setActiveController: (controller: ContorlType) => void;
   setVehicleAccessTarget: (target: VehicleAccessTargetType) => void;
+  togglePhysicsDebug: () => void;
 }
 
 export const useControlStore = /* @__PURE__ */ create<controlStoreState>(
   (set) => ({
     activeController: "ecctrl",
     vehicleAccessTarget: null,
+    physicsDebug: false,
     setActiveController: (status) => set({ activeController: status }),
     setVehicleAccessTarget: (target) => set({ vehicleAccessTarget: target }),
+    togglePhysicsDebug: () => set((state) => ({ physicsDebug: !state.physicsDebug })),
   })
 );

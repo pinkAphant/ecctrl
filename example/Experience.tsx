@@ -85,6 +85,26 @@ export default function Experience() {
   return (
     <>
       <StatsGl className="performanceStats" />
+      <Html fullscreen style={{ pointerEvents: "none" }}>
+        <button
+          type="button"
+          onClick={() => setWorldSettings({ physicsDebug: !physicsDebug })}
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 156,
+            pointerEvents: "auto",
+            padding: "7px 10px",
+            border: "1px solid #94a3b8",
+            background: physicsDebug ? "#f59e0b" : "#0f172acc",
+            color: physicsDebug ? "#111827" : "#e2e8f0",
+            font: "600 12px monospace",
+            cursor: "pointer",
+          }}
+        >
+          {physicsDebug ? "Hide colliders" : "Show colliders"}
+        </button>
+      </Html>
 
       <Lights />
 

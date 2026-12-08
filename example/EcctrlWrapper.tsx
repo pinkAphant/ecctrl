@@ -6,6 +6,7 @@ import { useButtonStore, useJoystickStore } from "../src/input";
 import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, type DroneConfigType, type EcctrlVehicleHandle, type WaterConfigType } from "../src/vehicle";
 import { CurveEditorPlugin } from "../src/leva";
 import { useFrame, useThree } from "@react-three/fiber";
+import { damp3 } from "maath/easing";
 import { useEffect, useRef, useCallback, useState, useMemo, useLayoutEffect, type RefObject } from "react";
 import { button, useControls, folder } from "leva";
 import AnimatedCharacterModel from "./AnimatedCharacterModel";
@@ -13,7 +14,7 @@ import { BallCollider, CuboidCollider, CylinderCollider, useRapier } from "@reac
 import { CapsuleCahracterModel } from "./CapsuleCharacterModel";
 import { type GLTF } from 'three-stdlib'
 import { useControlStore } from "./store/useControlStore";
-import { SPEEDWAY_WATER_BASIN, sampleSpeedwayWaterHeight } from "./map/SpeedwayMap";
+import { SPEEDWAY_MAP_SCALE, SPEEDWAY_WATER_BASIN, sampleSpeedwayWaterHeight } from "./map/SpeedwayMap";
 
 type EcctrlWrapperProps = {
     paused?: boolean;
@@ -40,7 +41,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
      * Ecctrl controller preset (Start/Finish Grid on Mile High Speedway frontstretch, facing +X Turn 1)
      */
     const ecctrlRef = useRef<EcctrlHandle | null>(null);
-    const ecctrlInitPosition = useMemo(() => new THREE.Vector3(-16, 2.5, 336.5), [])
+    const ecctrlInitPosition = useMemo(() => new THREE.Vector3(-16, 2.5, 336.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const [respawnPos, setRespawnPos] = useState(ecctrlInitPosition)
     const [respawnRot, setRespawnRot] = useState(new THREE.Euler(0, Math.PI / 2, 0))
 
@@ -50,22 +51,22 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
     // Vehicle 1
     const vehicle1Ref = useRef<EcctrlVehicleHandle | null>(null);
     const ableToAccessVehicle1 = useRef(false)
-    const vehicle1InitPosition = useMemo(() => new THREE.Vector3(-12, 2.6, 346.5), [])
+    const vehicle1InitPosition = useMemo(() => new THREE.Vector3(-12, 2.6, 346.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const vehicle1InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
     // Vehicle 2: 1998 Crown Victoria P71 on Pole Position under Start/Finish Gantry
     const vehicle2Ref = useRef<EcctrlVehicleHandle | null>(null);
     const ableToAccessVehicle2 = useRef(false)
-    const vehicle2InitPosition = useMemo(() => new THREE.Vector3(-12, 2.4, 339.5), [])
+    const vehicle2InitPosition = useMemo(() => new THREE.Vector3(-12, 2.4, 339.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const vehicle2InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
     // Vehicle 3
     const vehicle3Ref = useRef<EcctrlVehicleHandle | null>(null);
     const ableToAccessVehicle3 = useRef(false)
-    const vehicle3InitPosition = useMemo(() => new THREE.Vector3(-22, 3.2, 330), [])
+    const vehicle3InitPosition = useMemo(() => new THREE.Vector3(-22, 3.2, 330).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const vehicle3InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
     // Vehicle 4: Amphibious Twin-Screw Craft (parked beside Start Grid + Leva warp to Water Basin)
     const vehicle4Ref = useRef<EcctrlVehicleHandle | null>(null);
     const ableToAccessVehicle4 = useRef(false)
-    const vehicle4InitPosition = useMemo(() => new THREE.Vector3(-26, 2.5, 339.5), [])
+    const vehicle4InitPosition = useMemo(() => new THREE.Vector3(-26, 2.5, 339.5).multiplyScalar(SPEEDWAY_MAP_SCALE), [])
     const vehicle4InitRotation = useMemo(() => new THREE.Vector3(0, Math.PI / 2, 0), [])
     const vehicle4NozzleSubmerged = useRef<Record<string, number>>({ port: 0, stbd: 0, revPort: 0, revStbd: 0 })
     const buoyancyCornerWorld = useRef(new THREE.Vector3())
@@ -224,6 +225,21 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
     const cameraUp = useRef<THREE.Vector3>(new THREE.Vector3());
     const cameraTarget = useRef<THREE.Vector3>(new THREE.Vector3());
     const cameraControlsRef = useRef<EcctrlCameraControlsHandle>(null);
+    const cameraWheelNormal = useRef<THREE.Vector3>(new THREE.Vector3());
+    const updateWheeledCameraUp = useCallback((vehicle: EcctrlVehicleHandle) => {
+        cameraWheelNormal.current.set(0, 0, 0)
+        let contactCount = 0
+        vehicle.wheelsInfo.forEach((wheelInfo) => {
+            if (!wheelInfo.current.rayHit) return
+            cameraWheelNormal.current.add(wheelInfo.current.rayHitNormal)
+            contactCount++
+        })
+
+        cameraUp.current.copy(vehicle.upAxis)
+        if (contactCount === 0) return
+        cameraWheelNormal.current.normalize()
+        cameraUp.current.multiplyScalar(0.2).addScaledVector(cameraWheelNormal.current, 0.8).normalize()
+    }, [])
     const cameraCurrDir = useRef<THREE.Vector3>(new THREE.Vector3());
     const cameraFinalDir = useRef<THREE.Vector3>(new THREE.Vector3());
     const cameraTurnCrossAxis = useRef<THREE.Vector3>(new THREE.Vector3());
@@ -767,7 +783,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
             "Warp to Water Basin": button(() => {
                 const body = vehicle4Ref.current?.body
                 if (!body) return
-                body.setTranslation({ x: SPEEDWAY_WATER_BASIN.xMin - 4, y: 1.35, z: (SPEEDWAY_WATER_BASIN.zMin + SPEEDWAY_WATER_BASIN.zMax) / 2 }, true)
+                body.setTranslation({ x: SPEEDWAY_WATER_BASIN.xMin * SPEEDWAY_MAP_SCALE - 4, y: 1.35, z: (SPEEDWAY_WATER_BASIN.zMin + SPEEDWAY_WATER_BASIN.zMax) / 2 * SPEEDWAY_MAP_SCALE }, true)
                 const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0))
                 body.setRotation(q, true)
                 body.setLinvel({ x: 0, y: 0, z: 0 }, true)
@@ -862,7 +878,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                     // Update camera follow target
                     cameraTarget.current.copy(vehicle1Ref.current.currPos).addScaledVector(vehicle1Ref.current.bodyYAxis, 0.5)
                     // Update camera up direction
-                    cameraUp.current.copy(vehicle1Ref.current.upAxis)
+                    updateWheeledCameraUp(vehicle1Ref.current)
 
                     // Update vehicle 1 movement based on keyPress/joystick/virtualButton
                     vehicle1Ref.current.setMovement({
@@ -880,7 +896,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                     // Update camera follow target
                     cameraTarget.current.copy(vehicle2Ref.current.currPos).addScaledVector(vehicle2Ref.current.bodyYAxis, 0.5)
                     // Update camera up direction
-                    cameraUp.current.copy(vehicle2Ref.current.upAxis)
+                    updateWheeledCameraUp(vehicle2Ref.current)
 
                     // Update vehicle 2 movement based on keyPress/joystick/virtualButton
                     vehicle2Ref.current.setMovement({
@@ -918,7 +934,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
             case "vehicle4":
                 if (vehicle4Ref.current && vehicle4Ref.current.body) {
                     cameraTarget.current.copy(vehicle4Ref.current.currPos).addScaledVector(vehicle4Ref.current.bodyYAxis, 0.55)
-                    cameraUp.current.copy(vehicle4Ref.current.upAxis)
+                    updateWheeledCameraUp(vehicle4Ref.current)
                     vehicle4Ref.current.setMovement({
                         forward: keys.W || keys.Up || buttonState.current.b3,
                         backward: keys.S || keys.Down || buttonState.current.b1,
@@ -941,8 +957,9 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
             const clampedDelta = Math.min(delta, 0.1);
             // Move camera pivot to target position
             cameraControlsRef.current.moveTo(cameraTarget.current.x, cameraTarget.current.y, cameraTarget.current.z, true)
-            // Lerp camera up direction
-            state.camera.up.lerp(cameraUp.current, 1 - Math.exp(-6 * clampedDelta)).normalize();
+            // Damp camera up direction
+            damp3(state.camera.up, cameraUp.current, 0.15, clampedDelta)
+            state.camera.up.normalize();
             // Update camera controls up direction
             cameraControlsRef.current.setUp(state.camera.up)
         }
