@@ -2,6 +2,12 @@
 
 Notable changes to Ecctrl are documented here.
 
+## 2.0.4-beta.15 - 2026-12-07
+
+### Fixed
+
+- **Wheels (`ShapeCastWheel`)**: Drop the floating impulse on the wake frame. Wheel velocity is zero that step, so `springK` times full compression was an upward punch. The next step holds the car.
+
 ## 2.0.4-beta.14 - 2026-12-06
 
 ### Fixed
