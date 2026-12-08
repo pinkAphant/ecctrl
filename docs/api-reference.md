@@ -1063,4 +1063,4 @@ useFrame(() => {
 
 ## Version Notes
 
-This document targets `@pinkaphant/ecctrl@2.0.4-beta.15`, including the `<Physics timeStep="vary">` requirement, canonical vehicle water-propulsion additions, continuous water throttle and boost input, per-propeller `boostMultiplier`, and the wake-frame suspension punch fix on `ShapeCastWheel`.
+This document targets `@pinkaphant/ecctrl@2.0.4-beta.18`, including the `<Physics timeStep="vary">` requirement, canonical vehicle water-propulsion additions, continuous water throttle and boost input, per-propeller `boostMultiplier`, the wake-frame suspension punch fix on `ShapeCastWheel`, and center-of-mass-correct contact velocity lever arms.

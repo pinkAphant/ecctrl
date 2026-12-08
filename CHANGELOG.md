@@ -2,6 +2,24 @@
 
 Notable changes to Ecctrl are documented here.
 
+## 2.0.4-beta.18 - 2026-12-08
+
+### Fixed
+
+- **Example**: Removed a leftover `<Html>` block that crashed `CanvasImpl` with `ReferenceError: Html is not defined`. The existing Leva `physicsDebug` control remains the collider-debug path.
+
+## 2.0.4-beta.17 - 2026-12-08
+
+### Fixed
+
+- **Wheels (`ShapeCastWheel`)**: Use `worldCom()` for wheel-contact and moving-platform velocity lever arms. This keeps angular contact velocity correct when a body's center of mass differs from its origin.
+
+## 2.0.4-beta.16 - 2026-12-08
+
+### Changed
+
+- Published the beta.16 package version with the prepack library build.
+
 ## 2.0.4-beta.15 - 2026-12-07
 
 ### Fixed
