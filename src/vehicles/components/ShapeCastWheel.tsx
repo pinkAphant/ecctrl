@@ -982,6 +982,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             }
             return
         }
+        const wokeThisFrame = wasSleeping.current
         wasSleeping.current = false
 
         // Update vehicle info & wheel info
@@ -996,8 +997,11 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Update wheel steering angle based on input
         steeringWheel()
 
-        // Update ray hit info and compute floating impulse
+        // Update ray hit info and compute floating impulse.
+        // The wake frame has zero wheel velocity, so springK * full compression
+        // becomes an upward punch. Drop that one impulse; the next step holds the car.
         floatVehicle(vehicleBody)
+        if (wokeThisFrame) floatingImpulse.current.set(0, 0, 0)
 
         // Detect if on a moving object
         isOnMovingObjectDetect(vehicleBody)
