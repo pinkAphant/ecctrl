@@ -33,7 +33,7 @@ const JoystickControls = () => {
           {activeController === "vehicle3" && <Joystick id="right" joystickWrapperStyle={{ right: '0', bottom: '0' }} />}
           {activeController !== "vehicle3" && <VirtualButton id="b1" label={buttonLabels.b1} buttonWrapperStyle={{ right: '100px', bottom: '30px' }} />}
           {activeController !== "vehicle3" && <VirtualButton id="b2" label={buttonLabels.b2} buttonWrapperStyle={{ right: '40px', bottom: activeController === "ecctrl" ? '90px' : '70px' }} />}
-          {(activeController === "vehicle1" || activeController === "vehicle2" || activeController === "vehicle4") && <VirtualButton id="b3" label={buttonLabels.b3} buttonWrapperStyle={{ right: '100px', bottom: '110px' }} />}
+          {(activeController === "vehicle1" || activeController === "vehicle4") && <VirtualButton id="b3" label={buttonLabels.b3} buttonWrapperStyle={{ right: '100px', bottom: '110px' }} />}
           <VirtualButton id="b4" label={buttonLabels.b4} buttonWrapperStyle={{ right: '40px', bottom: '200px' }} />
         </>
       )}

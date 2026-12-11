@@ -91,6 +91,14 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
      * Vehicle models GLTF
      */
     const vehicleModels = useGLTF('/vehicles.glb') as unknown as GLTFResult
+    const kolmogorovPickup = useGLTF('/kolmogorov_pickup.glb')
+    const kolmogorovPickupBody = useMemo(() => {
+        const root = kolmogorovPickup.scene.clone(true)
+        for (const name of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
+            root.getObjectByName(name)?.removeFromParent()
+        }
+        return root
+    }, [kolmogorovPickup.scene])
     vehicleModels.materials.GridTexture.side = THREE.FrontSide;
 
     /**
@@ -548,117 +556,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
         }, { collapsed: true }
     )
     const { offset: vehicle1WheelOffset, ...EcctrlVehicle1WheelProps } = EcctrlVehicle1WheelSettings
-    // Vehicle 2 debug settings
-    const EcctrlVehicle2Settings = useControls(
-        "Vehicle 2 Body Settings",
-        {
-            Flip: button(() => {
-                const v = vehicle2Ref.current
-                if (!v) return
-                const r = v.body.rotation()
-                const t = v.body.translation()
-                const up = v.upAxis.lengthSq() > 0 ? v.upAxis : new THREE.Vector3(0, 1, 0)
-                const rotZ180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
-                v.body.setTranslation({ x: t.x + up.x * 0.01, y: t.y + up.y * 0.01, z: t.z + up.z * 0.01 }, true)
-                v.body.setRotation(new THREE.Quaternion(r.x, r.y, r.z, r.w).multiply(rotZ180), true)
-            }),
-            enable: true,
-            canSleep: true,
-            position: { value: [vehicle2InitPosition.x, vehicle2InitPosition.y, vehicle2InitPosition.z], step: 0.1 },
-            rotation: { value: [vehicle2InitRotation.x, vehicle2InitRotation.y, vehicle2InitRotation.z], step: 0.1 },
-            CustomeG: folder({
-                enableCustomGravity: true,
-                gravityDirLerpSpeed: { value: 6, step: 0.01, min: 0, max: 20 },
-            }, { collapsed: true }),
-        }, { collapsed: true }
-    )
-    const EcctrlVehicle2CarConfig = useControls(
-        "Vehicle 2 Body Settings",
-        {
-            CarControl: folder({
-                engineHorsepower: { value: 600, step: 1, min: 0, max: 2000 },
-                engineMaxRPM: { value: 6000, step: 100, min: 500, max: 12000 },
-                finalDriveRatio: { value: 1, step: 0.1, min: 0.1, max: 10 },
-                transmissionMode: { value: "auto" as "auto" | "manual", options: ["auto", "manual"] as const },
-                shiftUpRPM: { value: 5200, step: 100, min: 500, max: 12000 },
-                shiftDownRPM: { value: 2200, step: 100, min: 500, max: 12000 },
-                shiftCooldown: { value: 0.35, step: 0.01, min: 0, max: 2 },
-                steerRate: { value: Math.PI * 2, step: 0.01, min: 0, max: Math.PI * 8 },
-                maxSteerAngle: { value: Math.PI / 6, step: 0.01, min: 0, max: Math.PI / 2 },
-                reverseTorqueScale: { value: 1, step: 0.01, min: 0, max: 2 },
-                reverseRPMScale: { value: 0.5, step: 0.01, min: 0, max: 1 },
-                engineTorqueCurveData: CurveEditorPlugin({
-                    points: [{ x: 0, y: 1, r_out: 0 }, { x: 1, y: 0, r_in: 0 }],
-                    samples: { value: 50, min: 2, max: 500, step: 1 },
-                }),
-                steerAngleCurveData: CurveEditorPlugin({
-                    points: [{ x: 0, y: 1, r_out: 0 }, { x: 0.2, y: 1, r_in: 0, r_out: 0 }, { x: 1, y: 0.4, r_in: 0 }],
-                    samples: { value: 50, min: 2, max: 500, step: 1 },
-                }),
-            }, { collapsed: true }),
-        }, { collapsed: true }
-    )
-    const EcctrlVehicle2WheelSettings = useControls(
-        "Vehicle 2 Wheel Settings",
-        {
-            Layout: folder({
-                offset: { value: { x: 0.81, y: 0, z: 1.455 }, step: 0.01 },
-            }, { collapsed: true }),
-            ShapeCast: folder({
-                groundDetection: { value: "shapeCast" as "shapeCast" | "rayCast", options: ["shapeCast", "rayCast"] as const },
-                rayShapeR: { value: 0.34, step: 0.01, min: 0, max: 2 },
-                rayShapeH: { value: 0.115, step: 0.01, min: 0, max: 2 },
-                rayLength: { value: 0.36, step: 0.01 },
-                springK: { value: 25000, step: 100, min: 0, max: 100000 },
-                dampingC: { value: 3200, step: 100, min: 0, max: 20000 },
-            }, { collapsed: true }),
-            Brake: folder({
-                frontMaxBrakeTorque: { value: 2600, step: 10, min: 0, max: 10000 },
-                rearMaxBrakeTorque: { value: 1800, step: 10, min: 0, max: 10000 },
-                rollingResistanceCoef: { value: 0.007, step: 0.001, min: 0, max: 0.1 },
-            }, { collapsed: true }),
-            Friction: folder({
-                lowVelThreshold: { value: 0.4, step: 0.01, min: 0, max: 10 },
-                tireGripFactor: { value: 1.3, step: 0.01, min: 0, max: 5 },
-                lngFrictionEllipseScale: { value: 1, step: 0.01, min: 0, max: 3 },
-                latFrictionEllipseScale: { value: 1, step: 0.01, min: 0, max: 3 },
-                relaxLngRate: { value: 0.05, step: 0.001, min: 0.001, max: 0.1 },
-                relaxLatRate: { value: 0.1, step: 0.001, min: 0.001, max: 0.1 },
-                minLngRelaxCoeff: { value: 0.3, step: 0.01, min: 0, max: 1 },
-                minLatRelaxCoeff: { value: 0.3, step: 0.01, min: 0, max: 1 },
-                lngSlipRatioCurveData: CurveEditorPlugin({
-                    points: [{ x: 0, y: 0, r_out: 1.45 }, { x: 0.25, y: 1, r_in: 0, r_out: 0 }, { x: 1, y: 0.7, r_in: 0 }],
-                    samples: { value: 50, min: 2, max: 500, step: 1 },
-                }),
-                latSlipRatioCurveData: CurveEditorPlugin({
-                    points: [{ x: 0, y: 0, r_out: 1.45 }, { x: 0.15, y: 1, r_in: 0, r_out: 0 }, { x: 1, y: 0.9, r_in: 0 }],
-                    samples: { value: 50, min: 2, max: 500, step: 1 },
-                }),
-            }, { collapsed: true }),
-            MovingPlatform: folder({
-                followPlatform: true,
-                massRatioFallOffCurveData: CurveEditorPlugin({
-                    points: [{ x: 0, y: 0.5, r_out: 0 }, { x: 0.5, y: 1, r_in: 0, r_out: 0 }, { x: 1, y: 1, r_in: 0 }],
-                    samples: { value: 50, min: 2, max: 500, step: 1 },
-                }),
-                applyCounterMass: true,
-                applyCounterFriction: true,
-            }, { collapsed: true }),
-            Model: folder({
-                showWheelModel: true,
-                wheelModelDensity: { value: 100, step: 1, min: 0, max: 500 },
-                wheelModelUpdate: true,
-                wheelModelRadius: { value: 0.34, step: 0.01, min: 0.1, max: 2 },
-                wheelModelLerpPosRate: { value: 10, step: 0.1, min: 0, max: 50 },
-                wheelModelReversRotation: false,
-            }, { collapsed: true }),
-            Debugger: folder({
-                debug: false,
-                debuggerArrowScale: { value: 0.02, step: 0.001, min: 0, max: 1 },
-            }, { collapsed: true }),
-        }, { collapsed: true }
-    )
-    const { offset: vehicle2WheelOffset, frontMaxBrakeTorque: vehicle2FrontMaxBrakeTorque, rearMaxBrakeTorque: vehicle2RearMaxBrakeTorque, ...EcctrlVehicle2WheelProps } = EcctrlVehicle2WheelSettings
     // Vehicle 3 debug settings
     const EcctrlVehicle3Settings = useControls(
         "Vehicle 3 Body Settings",
@@ -845,24 +742,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                     })
                 }
                 break;
-            case "vehicle2":
-                if (vehicle2Ref.current && vehicle2Ref.current.body) {
-                    // Update camera follow target
-                    cameraTarget.current.copy(vehicle2Ref.current.currPos).addScaledVector(vehicle2Ref.current.bodyYAxis, 0.5)
-                    // Update camera up direction
-                    updateWheeledCameraUp(vehicle2Ref.current)
-
-                    // Update vehicle 2 movement based on keyPress/joystick/virtualButton
-                    vehicle2Ref.current.setMovement({
-                        forward: keys.W || keys.Up || buttonState.current.b3,
-                        backward: keys.S || keys.Down || buttonState.current.b1,
-                        steerLeft: keys.A || keys.Left,
-                        steerRight: keys.D || keys.Right,
-                        joystickL: joystickLState.current,
-                        brake: keys.Space || buttonState.current.b2,
-                    })
-                }
-                break;
             case "vehicle3":
                 if (vehicle3Ref.current && vehicle3Ref.current.body) {
                     // Update camera follow target
@@ -946,7 +825,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
             // Get reference to active vehicle
             let vehicleRef;
             if (currentController === "vehicle1") vehicleRef = vehicle1Ref;
-            else if (currentController === "vehicle2") vehicleRef = vehicle2Ref;
             else if (currentController === "vehicle4") vehicleRef = vehicle4Ref;
             else vehicleRef = vehicle3Ref;
 
@@ -1069,7 +947,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
             <EcctrlVehicle ref={vehicle1Ref} {...EcctrlVehicle1Settings} carConfig={EcctrlVehicle1CarConfig} enable={!paused && EcctrlVehicle1Settings.enable} >
                 {/* Body collider */}
                 <CuboidCollider args={[1, 0.4, 2.4]} position={[0, 0.1, 0]} density={200} />
-                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleModels.materials.GridTexture} position={[0, 0.1, 0]} />
+                <primitive object={kolmogorovPickupBody} dispose={null} />
                 {/* <MeshCollider type="hull" >
                     <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleModels.materials.GridTexture} position={[0, 0.1, 0]} />
                 </MeshCollider> */}
@@ -1103,51 +981,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
                     onIntersectionExit={(e) => {
                         if (e.colliderObject && e.colliderObject.name === "character-capsule-collider") {
                             ableToAccessVehicle1.current = false;
-                            updateVehicleAccessTarget();
-                        }
-                    }}
-                />
-            </EcctrlVehicle >
-
-            {/* Vehicle 2: 1998 Crown Victoria P71 */}
-            < EcctrlVehicle ref={vehicle2Ref} {...EcctrlVehicle2Settings} carConfig={EcctrlVehicle2CarConfig} enable={!paused && EcctrlVehicle2Settings.enable} >
-                {/* Body collider */}
-                <CuboidCollider args={[0.78, 0.24, 1.05]} position={[0, 0.58, -0.22]} density={100} />
-                <CuboidCollider args={[0.95, 0.28, 2.65]} position={[0, 0.08, -0.025]} density={200} />
-                <primitive object={crownVicBody} position={[0, -0.23, 0]} />
-
-                {/* Shape cast wheels (CrownVicWheel hubcap faces +X; rotate right-side -X wheels 180 deg about Y) */}
-                <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
-                    maxBrakeTorque={vehicle2FrontMaxBrakeTorque}
-                    position={[vehicle2WheelOffset.x, vehicle2WheelOffset.y, vehicle2WheelOffset.z]} >
-                    <primitive object={crownVicWheels[0]} />
-                </ShapeCastWheel>
-                <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
-                    maxBrakeTorque={vehicle2FrontMaxBrakeTorque}
-                    position={[-vehicle2WheelOffset.x, vehicle2WheelOffset.y, vehicle2WheelOffset.z]}>
-                    <primitive object={crownVicWheels[1]} rotation={[0, Math.PI, 0]} />
-                </ShapeCastWheel>
-                <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} brakeWheel driveWheel driveTorqueWeight={2}
-                    maxBrakeTorque={vehicle2RearMaxBrakeTorque}
-                    position={[vehicle2WheelOffset.x, vehicle2WheelOffset.y, -vehicle2WheelOffset.z]} >
-                    <primitive object={crownVicWheels[2]} />
-                </ShapeCastWheel>
-                <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} brakeWheel driveWheel driveTorqueWeight={2}
-                    maxBrakeTorque={vehicle2RearMaxBrakeTorque}
-                    position={[-vehicle2WheelOffset.x, vehicle2WheelOffset.y, -vehicle2WheelOffset.z]} >
-                    <primitive object={crownVicWheels[3]} rotation={[0, Math.PI, 0]} />
-                </ShapeCastWheel>
-                {/* Interactive sensor */}
-                <CylinderCollider sensor args={[0.3, 1.5]} mass={0}
-                    onIntersectionEnter={(e) => {
-                        if (e.colliderObject && e.colliderObject.name === "character-capsule-collider") {
-                            ableToAccessVehicle2.current = true;
-                            updateVehicleAccessTarget();
-                        }
-                    }}
-                    onIntersectionExit={(e) => {
-                        if (e.colliderObject && e.colliderObject.name === "character-capsule-collider") {
-                            ableToAccessVehicle2.current = false;
                             updateVehicleAccessTarget();
                         }
                     }}
@@ -1299,7 +1132,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1, activeMap
 }
 
 useGLTF.preload('/vehicles.glb')
-useGLTF.preload('/crown_vic_98.glb')
 
 type GLTFResult = GLTF & {
     nodes: {
