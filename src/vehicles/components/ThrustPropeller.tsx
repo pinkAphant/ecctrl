@@ -52,7 +52,6 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      * Retrieve context object from ecctrl vehicle
      */
     const vehicleValue = useContext(VehicleContext)
-    const vehicleBody = vehicleValue!.body.current
     const vehiclePos = useRef<THREE.Vector3>(new THREE.Vector3())
     const vehicleQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const vehicleInvertQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
@@ -300,8 +299,12 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      */
 
     useFrame(() => {
-        // Early return if no vehicle body or not enabled
-        if (!vehicleBody || !enable) return
+        // Early exit if no vehicle context or propeller not enabled
+        if (!vehicleValue || !enable) return
+        const vehicleBody = vehicleValue.body.current
+
+        // Early exit if no vehicle body
+        if (!vehicleBody) return
 
         // Correct frame rate difference
         const frameRateCorrection = 60 * world.timestep
