@@ -674,7 +674,7 @@ Import:
 import { TimeControl, type TimeControlProps } from "ecctrl/time";
 ```
 
-`TimeControl` is required for the Ecctrl controllers. They apply impulses once per rendered frame, so physics must step once per frame: use `<Physics paused timeStep="vary">` with `<TimeControl />`.
+The Ecctrl controllers apply impulses once per rendered frame, so physics must step once per frame: set `timeStep="vary"` on `<Physics>`. `TimeControl` is optional. Use it with `<Physics paused timeStep="vary">` when you want pause or slow motion.
 
 ```tsx
 const timeScale = useRef(1);

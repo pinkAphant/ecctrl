@@ -80,7 +80,6 @@ import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { Ecctrl, type EcctrlHandle } from "ecctrl";
-import { TimeControl } from "ecctrl/time";
 
 const keyboardMap = [
   { name: "forward", keys: ["ArrowUp", "KeyW"] },
@@ -109,8 +108,7 @@ function Character() {
 
 export function CharacterScene() {
   return (
-    <Physics paused timeStep="vary">
-      <TimeControl />
+    <Physics timeStep="vary">
       <KeyboardControls map={keyboardMap}>
         <Character />
       </KeyboardControls>
@@ -119,13 +117,12 @@ export function CharacterScene() {
 }
 ```
 
-The controllers apply impulses once per rendered frame, so physics must step once per frame: use `<Physics paused timeStep="vary">` with `<TimeControl />`.
+The controllers apply impulses once per rendered frame, so physics must step once per frame: set `timeStep="vary"` on `<Physics>`.
 
 For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl apply gravity per body:
 
 ```tsx
-<Physics paused timeStep="vary" gravity={[0, 0, 0]}>
-  <TimeControl />
+<Physics timeStep="vary" gravity={[0, 0, 0]}>
   <Ecctrl enableCustomGravity>
     <CharacterModel />
   </Ecctrl>
@@ -191,7 +188,6 @@ import * as THREE from "three";
 import { Physics } from "@react-three/rapier";
 import { Ecctrl } from "ecctrl";
 import { useCustomGravity } from "ecctrl/gravity";
-import { TimeControl } from "ecctrl/time";
 
 const center = new THREE.Vector3(0, 20, 0);
 const gravity = new THREE.Vector3();
@@ -208,8 +204,7 @@ function GravitySetup() {
 
 export function Scene() {
   return (
-    <Physics paused timeStep="vary" gravity={[0, 0, 0]}>
-      <TimeControl />
+    <Physics timeStep="vary" gravity={[0, 0, 0]}>
       <GravitySetup />
       <Ecctrl enableCustomGravity>
         <CharacterModel />
