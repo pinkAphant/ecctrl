@@ -335,6 +335,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      * Register the wheel to vehicle on mount, and unregister on unmount
      */
     useEffect(() => {
+        wheelInfo.current.id = wheelId
         vehicleValue?.regWheel(wheelInfo)
         return () => vehicleValue?.unregWheel(wheelId)
     }, [vehicleValue, wheelId, driveWheel, driveTorqueWeight, steerWheel])
@@ -491,7 +492,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     /**
      * Update shape cast info
      */
-    const updateShapeCastDir = useCallback(() => {
+    const updateShapeCastDir = useCallback((vehicleBody: RapierRigidBody) => {
         if (!shapeCastWheelRef.current) return
 
         // Steer and gather world pos/quat
@@ -508,7 +509,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         rayLeftAxis.current.crossVectors(rayUpAxis.current, rayFWDAxis.current).normalize();
 
         // Ray velocity combind with linvel and angvel
-        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehicleValue!.body.current!.worldCom())
+        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehicleBody.worldCom())
         angvelToLinvel.current.crossVectors(vehicleAngVel.current, distFromRayOriginToVehicle.current)
         rayOriginVel.current.copy(vehicleLinVel.current).add(angvelToLinvel.current)
 
@@ -749,8 +750,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const floatingImpMag = Math.max(floatingImpulse.current.dot(rayHitPointNormal.current), 0)
         wheelSupportForceMag.current = floatingImpMag / world.timestep
 
-        // Gravity can be zero, so fall back to 9.81 to turn support force into carried mass without dividing by zero
-        const carriedMass = wheelSupportForceMag.current / (gravityMag || 9.81)
+        // Turn support force into carried mass; fall back only at exactly zero gravity to avoid dividing by zero
+        const carriedMass = wheelSupportForceMag.current / (gravityMag > 0 ? gravityMag : 9.81)
 
         // Based on the support force, compute the effective inertia of the wheel
         effectiveInertia.current = wheelInertia + carriedMass * rayShapeR * rayShapeR;
@@ -930,7 +931,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         updateVehicleInfo(vehicleBody)
 
         // Update shape cast info: pos/dir/axis/vel
-        updateShapeCastDir()
+        updateShapeCastDir(vehicleBody)
 
         // Handle user input and update drive/brake torque and steer angle
         handleUserInput()

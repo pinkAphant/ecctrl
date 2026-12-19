@@ -109,6 +109,7 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
+    "@react-three/test-renderer": "^9.1.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
@@ -143,6 +144,7 @@
     "build:lib": "vite build && tsc",
     "build:example": "vite build -c vercelVite.config.js",
     "preview": "vite preview -c vercelVite.config.js",
+    "test": "npm run build:lib && node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit --pretty false",
     "pack:dry": "npm pack --dry-run",
     "prepack": "npm run build:lib"

@@ -18,6 +18,16 @@ import { bakeCurveLUT, type CurveData } from "../curves/CurveLUT";
 import type { ReadonlyVehicleInput, VehicleInput } from "./types";
 import type { DriveWheelConfigType, SteerWheelConfigType, WheelInfoType } from "./components/ShapeCastWheel";
 import type { PropellerInfoType } from "./components/ThrustPropeller";
+import {
+    DEFAULT_WATER_CONFIG,
+    resolveThrottleCommand,
+    submersionGate,
+    surfacePaddleFactor,
+    waterThrottle,
+    waterYawError,
+    type WaterConfigType,
+    type WaterState,
+} from "./waterControl";
 
 type TransmissionMode = "auto" | "manual"
 
@@ -104,6 +114,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     carConfig = {},
     // Drone control setups
     droneConfig = {},
+    // Water control setups
+    waterConfig,
     // Gravity setups
     enableCustomGravity = false,
     gravityDirLerpSpeed = 6,
@@ -120,6 +132,27 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      */
     const carControlConfig = useMemo(() => ({ ...DEFAULT_CAR_CONFIG, ...carConfig }), [carConfig])
     const droneControlConfig = useMemo(() => ({ ...DEFAULT_DRONE_CONFIG, ...droneConfig }), [droneConfig])
+
+    /**
+     * Water controller preset
+     */
+    const isWaterVehicle = waterConfig !== undefined
+    const waterControlConfig = useMemo(() => ({ ...DEFAULT_WATER_CONFIG, ...waterConfig }), [waterConfig])
+    const waterState = useRef<WaterState>({
+        submergedFraction: 0,
+        nozzleSubmerged: 0,
+        nozzleSubmergedByName: undefined,
+    })
+    const setWaterState = useCallback((state: WaterState) => {
+        waterState.current.submergedFraction = clamp(state.submergedFraction, 0, 1)
+        waterState.current.nozzleSubmerged = clamp(state.nozzleSubmerged ?? state.submergedFraction, 0, 1)
+        waterState.current.nozzleSubmergedByName = state.nozzleSubmergedByName
+    }, [])
+    const waterLocalVel = useRef(new THREE.Vector3())
+    const waterHullImpulse = useRef(new THREE.Vector3())
+    const waterYawTorque = useRef(new THREE.Vector3())
+    const paddleDir = useRef(new THREE.Vector3())
+    const paddleImpulse = useRef(new THREE.Vector3())
 
     /**
      * Car controller preset
@@ -223,6 +256,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         steerLeft: false,
         steerRight: false,
         brake: false,
+        throttle: undefined,
+        boost: false,
         // Drone preset
         throttleUp: false,
         throttleDown: false,
@@ -255,6 +290,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (movement.steerLeft !== undefined) movementState.current.steerLeft = movement.steerLeft;
         if (movement.steerRight !== undefined) movementState.current.steerRight = movement.steerRight;
         if (movement.brake !== undefined) movementState.current.brake = movement.brake;
+        if ("throttle" in movement) movementState.current.throttle = movement.throttle;
+        if (movement.boost !== undefined) movementState.current.boost = movement.boost;
         if (movement.throttleUp !== undefined) movementState.current.throttleUp = movement.throttleUp
         if (movement.throttleDown !== undefined) movementState.current.throttleDown = movement.throttleDown
         if (movement.yawLeft !== undefined) movementState.current.yawLeft = movement.yawLeft
@@ -347,6 +384,37 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, [])
     const unregPropeller = useCallback((id: string) => propellersInfo.current.delete(id), [])
 
+    const resetMovement = useCallback(() => {
+        movementState.current.forward = false
+        movementState.current.backward = false
+        movementState.current.steerLeft = false
+        movementState.current.steerRight = false
+        movementState.current.brake = false
+        movementState.current.throttle = undefined
+        movementState.current.boost = false
+        movementState.current.throttleUp = false
+        movementState.current.throttleDown = false
+        movementState.current.yawLeft = false
+        movementState.current.yawRight = false
+        movementState.current.pitchForward = false
+        movementState.current.pitchBackward = false
+        movementState.current.rollLeft = false
+        movementState.current.rollRight = false
+        movementState.current.joystickL!.x = 0
+        movementState.current.joystickL!.y = 0
+        movementState.current.joystickR!.x = 0
+        movementState.current.joystickR!.y = 0
+        wheelsInfo.current.forEach((wheel) => {
+            wheel.current.setDriveDemand?.(0)
+            wheel.current.setBrakeDemand?.(0)
+            wheel.current.setSteerDemand?.(0)
+        })
+        propellersInfo.current.forEach((propeller) => {
+            propeller.current.finalThrottle = 0
+            propeller.current.setThrottle?.(0)
+        })
+    }, [])
+
     /**
      * Expose vehicle info and control functions to children via ref and context
      */
@@ -370,10 +438,13 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         get gearIndex() { return gearIndex.current },
         get driveRatio() { return driveRatio.current },
         get engineRPM() { return engineRPM.current },
+        get waterState() { return waterState.current },
         setMovement,
+        resetMovement,
         setTarget,
         setGear,
-    }), [setGear, setMovement, setTarget]);
+        setWaterState,
+    }), [resetMovement, setGear, setMovement, setTarget, setWaterState]);
 
     /**
      * 
@@ -525,8 +596,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             if (!shouldWake) return
             body.wakeUp()
-            // Gravity was skipped this frame while asleep, so apply no wheel impulse either (no bump on wake)
-            return
+            // Custom gravity skipped this asleep frame, so apply no wheel impulse either (no bump on wake).
+            // World gravity is applied by Rapier on the next awake step, where this frame's impulse balances it.
+            if (enableCustomGravity) return
         }
 
         wheels.forEach((wheel) => {
@@ -536,7 +608,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             body.applyImpulseAtPoint(wheel.current.lngFricImp, wheel.current.rayHitPos, false)
             body.applyImpulseAtPoint(wheel.current.latFricImp, wheel.current.rayHitPos, false)
         })
-    }, [])
+    }, [enableCustomGravity])
 
     // Main car control application function
     const applyCarControl = useCallback((wheels: WheelsInfoType, body: RapierRigidBody, input: VehicleInput) => {
@@ -711,6 +783,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             let shouldWake = false
             for (const propeller of propellers.values()) {
                 const info = propeller.current
+                if (info.enable === false) continue
                 const finalThrottle = computePropellerFinalThrottle(info, maxSafeMix)
                 if (Math.abs(finalThrottle - info.throttle) > 1e-4) {
                     shouldWake = true
@@ -718,14 +791,22 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 }
             }
 
-            if (!shouldWake) return
+            if (!shouldWake) return false
             body.wakeUp()
-            // Gravity was skipped this frame while asleep, so apply no thrust either (no bump on wake)
-            return
+            // Custom gravity skipped this asleep frame, so apply no thrust either (no bump on wake).
+            // World gravity is applied by Rapier on the next awake step, where this frame's impulse balances it.
+            if (enableCustomGravity) return false
         }
 
         propellers.forEach((propeller) => {
             const info = propeller.current
+            if (info.enable === false) {
+                info.finalThrottle = 0
+                info.setThrottle?.(0)
+                info.thrustImpulse.set(0, 0, 0)
+                info.torqueImpulse.set(0, 0, 0)
+                return
+            }
             const finalThrottle = computePropellerFinalThrottle(info, maxSafeMix)
 
             // Pass the finalThrottle to each propeller component for visualization 
@@ -746,7 +827,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             body.applyImpulseAtPoint(info.thrustImpulse, info.worldThrustPos, false);
             body.applyTorqueImpulse(info.torqueImpulse, false);
         })
-    }, [computePropellerFinalThrottle])
+
+        return true
+    }, [computePropellerFinalThrottle, enableCustomGravity])
 
     // Apply air drag impulse
     const applyAirDrag = useCallback((body: RapierRigidBody) => {
@@ -779,11 +862,110 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         }
 
         // Apply propellers final mixer and impulse
-        applyMixerImpulse(propellers, body);
+        const mixerApplied = applyMixerImpulse(propellers, body);
 
         // Apply air drag impulse
-        applyAirDrag(body)
+        if (mixerApplied) applyAirDrag(body)
     }, [computePropellerPotential, positionBasedDroneControl, velocityBasedDroneControl, droneControlConfig.controlMode, applyMixerImpulse, applyAirDrag]);
+
+    // Apply water propulsion, hull drag and helm steering
+    const applyWaterControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
+        const dt = world.timestep
+        if (!body || !(dt > 0)) return
+        const ws = waterState.current
+        const rawCmd = input.brake ? 0 : resolveThrottleCommand(input)
+        const boostActive = Boolean(input.boost) && rawCmd > 0
+        if (body.isSleeping()) {
+            const hasSteer = Boolean(
+                input.steerLeft || input.steerRight || input.yawLeft || input.yawRight ||
+                Math.abs(input.joystickL?.x ?? 0) > 1e-4
+            )
+            if (Math.abs(rawCmd) <= 1e-4 && !hasSteer && ws.submergedFraction <= 0.001) return
+            body.wakeUp()
+        }
+
+        propellers.forEach((propeller) => {
+            const info = propeller.current
+            if (info.enable === false) {
+                info.finalThrottle = 0
+                info.setThrottle?.(0)
+                info.thrustImpulse.set(0, 0, 0)
+                info.torqueImpulse.set(0, 0, 0)
+                return
+            }
+
+            const localSub = clamp(
+                (info.name ? ws.nozzleSubmergedByName?.[info.name] : undefined)
+                    ?? ws.nozzleSubmergedByName?.[info.id]
+                    ?? ws.nozzleSubmerged
+                    ?? ws.submergedFraction,
+                0,
+                1,
+            )
+            const propDz = input.brake ? 0 : waterThrottle(input, localSub, waterControlConfig)
+            const maxT = info.maxThrust || 1
+            let base = 0
+            if (propDz > 0 && info.lz > 0) base = propDz * (info.lz / maxT)
+            else if (propDz < 0 && info.lz < 0) base = -propDz * (-info.lz / maxT)
+            base = clamp(base, 0, 1)
+            const boostMul = Math.max(1, info.boostMultiplier ?? 1)
+            const finalThrottle = boostActive && base > 0.001 ? base * boostMul : base
+            info.finalThrottle = finalThrottle
+            const spinThrottle = (rawCmd > 0 && info.lz > 0) || (rawCmd < 0 && info.lz < 0)
+                ? Math.max(Math.min(1, finalThrottle), Math.abs(rawCmd))
+                : 0
+            info.setThrottle?.(spinThrottle)
+
+            worldThrustDir.current.copy(info.thrustDir).applyQuaternion(vehicleQuat.current).normalize()
+            worldThrustPos.current.copy(info.thrustPos).applyQuaternion(vehicleQuat.current).add(vehiclePos.current)
+            worldTorqueDir.current.copy(info.torqueDir).applyQuaternion(vehicleQuat.current).normalize()
+            info.worldThrustDir.copy(worldThrustDir.current)
+            info.worldThrustPos.copy(worldThrustPos.current)
+            info.worldTorqueDir.copy(worldTorqueDir.current)
+
+            const wetGate = submersionGate(localSub, waterControlConfig)
+            const maxThrust = info.maxThrust ?? 0
+            const torqueRatio = info.torqueRatio ?? 0
+            info.thrustImpulse.copy(worldThrustDir.current).multiplyScalar(maxThrust * finalThrottle * dt)
+            info.torqueImpulse.copy(worldTorqueDir.current).multiplyScalar(maxThrust * finalThrottle * dt * torqueRatio * wetGate)
+            if (finalThrottle > 0) {
+                body.applyImpulseAtPoint(info.thrustImpulse, info.worldThrustPos, false)
+                if (torqueRatio !== 0) {
+                    if (wetGate > 0) body.applyTorqueImpulse(info.torqueImpulse, false)
+                    const paddle = surfacePaddleFactor(localSub)
+                    if (paddle > 1e-4) {
+                        paddleDir.current.crossVectors(worldTorqueDir.current, upAxis.current)
+                        if (paddleDir.current.lengthSq() > 1e-8) {
+                            paddleDir.current.normalize()
+                            paddleImpulse.current.copy(paddleDir.current)
+                                .multiplyScalar(maxThrust * finalThrottle * Math.abs(torqueRatio) * paddle * dt)
+                            body.applyImpulseAtPoint(paddleImpulse.current, info.worldThrustPos, false)
+                        }
+                    }
+                }
+            }
+        })
+
+        if (ws.submergedFraction > 0) {
+            const authority = clamp(ws.submergedFraction * 4, 0, 1)
+            waterLocalVel.current.copy(vehicleLinVel.current).applyQuaternion(vehicleInvertQuat.current)
+            const latDamp = 1 - Math.exp(-Math.max(0, waterControlConfig.lateralDragFactor) * dt)
+            const brakeDamp = input.brake ? 1 - Math.exp(-Math.max(0, waterControlConfig.brakeDragFactor) * dt) : 0
+            waterHullImpulse.current
+                .set(-waterLocalVel.current.x * latDamp, 0, -waterLocalVel.current.z * brakeDamp)
+                .multiplyScalar(body.mass() * authority)
+                .applyQuaternion(vehicleQuat.current)
+            if (waterHullImpulse.current.lengthSq() > 1e-12) body.applyImpulse(waterHullImpulse.current, false)
+
+            const yawErr = waterYawError(input, vehicleAngVel.current.dot(upAxis.current), ws.submergedFraction, waterControlConfig)
+            if (Math.abs(yawErr) > 1e-6) {
+                const inertiaY = body.principalInertia().y || body.mass()
+                const yawGain = 1 - Math.exp(-waterControlConfig.YAW_VEL_P * dt)
+                waterYawTorque.current.copy(upAxis.current).multiplyScalar(yawErr * inertiaY * yawGain)
+                body.applyTorqueImpulse(waterYawTorque.current, false)
+            }
+        }
+    }, [waterControlConfig, world])
 
     /**
      * 
@@ -832,7 +1014,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
          * Apply drone control logics
          * whenever there is a propeller component
          */
-        if (propellersInfo.current.size > 0) applyDroneControl(propellersInfo.current, vehicleRef.current, movementState.current)
+        if (isWaterVehicle) applyWaterControl(propellersInfo.current, vehicleRef.current, movementState.current)
+        else if (propellersInfo.current.size > 0) applyDroneControl(propellersInfo.current, vehicleRef.current, movementState.current)
     })
 
     /**
@@ -938,6 +1121,8 @@ export interface EcctrlVehicleProps extends RigidBodyProps {
     carConfig?: Partial<CarConfigType>
     // Drone control setups
     droneConfig?: Partial<DroneConfigType>
+    // Water control setups
+    waterConfig?: Partial<WaterConfigType>
     // Gravity setups
     enableCustomGravity?: boolean
     gravityDirLerpSpeed?: number
@@ -965,7 +1150,10 @@ export interface EcctrlVehicleHandle {
     readonly gearIndex: number
     readonly driveRatio: number
     readonly engineRPM: number
+    readonly waterState: Readonly<WaterState>
     setMovement: (state: VehicleInput) => void
+    resetMovement: () => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void
     setGear: (gearIndex: number) => void
+    setWaterState: (state: WaterState) => void
 }
