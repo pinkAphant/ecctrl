@@ -75,9 +75,12 @@ npm install @react-three/drei leva
 This is the smallest useful ShapeCast character setup:
 
 ```tsx
-import { KeyboardControls } from "@react-three/drei";
+import { useRef } from "react";
+import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
-import { Ecctrl } from "ecctrl";
+import { Ecctrl, type EcctrlHandle } from "ecctrl";
+import { TimeControl } from "ecctrl/time";
 
 const keyboardMap = [
   { name: "forward", keys: ["ArrowUp", "KeyW"] },
@@ -88,23 +91,41 @@ const keyboardMap = [
   { name: "run", keys: ["Shift"] },
 ];
 
+function Character() {
+  const ecctrl = useRef<EcctrlHandle>(null);
+  const [, getKeys] = useKeyboardControls();
+
+  useFrame(() => {
+    const { forward, backward, leftward, rightward, jump, run } = getKeys();
+    ecctrl.current?.setMovement({ forward, backward, leftward, rightward, jump, run });
+  });
+
+  return (
+    <Ecctrl ref={ecctrl}>
+      <CharacterModel />
+    </Ecctrl>
+  );
+}
+
 export function CharacterScene() {
   return (
-    <Physics>
+    <Physics paused timeStep="vary">
+      <TimeControl />
       <KeyboardControls map={keyboardMap}>
-        <Ecctrl>
-          <CharacterModel />
-        </Ecctrl>
+        <Character />
       </KeyboardControls>
     </Physics>
   );
 }
 ```
 
+The controllers apply impulses once per rendered frame, so physics must step once per frame: use `<Physics paused timeStep="vary">` with `<TimeControl />`.
+
 For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl apply gravity per body:
 
 ```tsx
-<Physics gravity={[0, 0, 0]}>
+<Physics paused timeStep="vary" gravity={[0, 0, 0]}>
+  <TimeControl />
   <Ecctrl enableCustomGravity>
     <CharacterModel />
   </Ecctrl>
@@ -170,6 +191,7 @@ import * as THREE from "three";
 import { Physics } from "@react-three/rapier";
 import { Ecctrl } from "ecctrl";
 import { useCustomGravity } from "ecctrl/gravity";
+import { TimeControl } from "ecctrl/time";
 
 const center = new THREE.Vector3(0, 20, 0);
 const gravity = new THREE.Vector3();
@@ -186,7 +208,8 @@ function GravitySetup() {
 
 export function Scene() {
   return (
-    <Physics gravity={[0, 0, 0]}>
+    <Physics paused timeStep="vary" gravity={[0, 0, 0]}>
+      <TimeControl />
       <GravitySetup />
       <Ecctrl enableCustomGravity>
         <CharacterModel />
@@ -640,7 +663,7 @@ You can drag points, drag tangents, or type exact values. If `leva` is not insta
 
 `TimeControl` manually steps Rapier. This is useful for pause, slow motion, bullet time, and deterministic example controls.
 
-Set `<Physics paused>` and let `TimeControl` step the world:
+Set `<Physics paused timeStep="vary">` and let `TimeControl` step the world:
 
 ```tsx
 import { Physics } from "@react-three/rapier";
@@ -648,7 +671,7 @@ import { TimeControl } from "ecctrl/time";
 
 const timeScale = useRef(1);
 
-<Physics paused gravity={[0, 0, 0]}>
+<Physics paused timeStep="vary" gravity={[0, 0, 0]}>
   <TimeControl timeScale={timeScale} maxDelta={1 / 30} />
 </Physics>
 ```

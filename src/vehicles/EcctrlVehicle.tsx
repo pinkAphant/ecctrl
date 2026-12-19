@@ -720,6 +720,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             if (!shouldWake) return
             body.wakeUp()
+            // Gravity was skipped this frame while asleep, so apply no thrust either (no bump on wake)
+            return
         }
 
         propellers.forEach((propeller) => {

@@ -674,12 +674,12 @@ Import:
 import { TimeControl, type TimeControlProps } from "ecctrl/time";
 ```
 
-Use `TimeControl` with `<Physics paused>` when you want manual physics stepping.
+`TimeControl` is required for the Ecctrl controllers. They apply impulses once per rendered frame, so physics must step once per frame: use `<Physics paused timeStep="vary">` with `<TimeControl />`.
 
 ```tsx
 const timeScale = useRef(1);
 
-<Physics paused>
+<Physics paused timeStep="vary">
   <TimeControl timeScale={timeScale} maxDelta={1 / 30} />
 </Physics>
 ```

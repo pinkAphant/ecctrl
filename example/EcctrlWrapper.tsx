@@ -246,6 +246,20 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
     }, [handleVehicleAccess]);
 
     /**
+     * Inactive vehicles get no per frame input, so release whatever they were last holding
+     */
+    useEffect(() => {
+        const idleCar = { forward: false, backward: false, steerLeft: false, steerRight: false, brake: false, joystickL: { x: 0, y: 0 } }
+        if (activeController !== "vehicle1") vehicle1Ref.current?.setMovement(idleCar)
+        if (activeController !== "vehicle2") vehicle2Ref.current?.setMovement(idleCar)
+        if (activeController !== "vehicle3") vehicle3Ref.current?.setMovement({
+            throttleUp: false, throttleDown: false, yawLeft: false, yawRight: false,
+            pitchForward: false, pitchBackward: false, rollLeft: false, rollRight: false,
+            joystickL: { x: 0, y: 0 }, joystickR: { x: 0, y: 0 },
+        })
+    }, [activeController])
+
+    /**
      * Character sleep function
      */
     const sleepCharacter = useCallback(() => {
@@ -320,8 +334,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
 
             ForwardDir: folder({
                 toggleLockForward: button(() => ecctrlRef.current?.setLockForward(!ecctrlRef.current?.lockForward!)),
-                useCameraForward: true,
-                useCharacterUpForForward: false,
+                useCharacterUpAxis: false,
             }, { collapsed: true }),
 
             CustomeG: folder({
@@ -341,7 +354,6 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 slopeJumpFactor: { value: 0, step: 0.01, min: 0, max: 1 },
                 airDragFactor: { value: 0.1, step: 0.01, min: 0, max: 1 },
                 slideGripFactor: { value: 0.5, step: 0.01, min: 0, max: 1 },
-                liftGripFactor: { value: 0.16, step: 0.01, min: 0, max: 1 },
                 fallingGravityScale: { value: 3, step: 0.01, min: 0, max: 20 },
                 fallingMaxVel: { value: 20, step: 0.01, min: 0, max: 100 },
                 enableToggleRun: true,
@@ -624,7 +636,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 airDragFactor: { value: 0.2, step: 0.01, min: 0, max: 1 },
                 TILT_P: { value: 15, step: 0.1, min: 0, max: 30 },
                 TILT_D: { value: 3, step: 0.1, min: 0, max: 30 },
-                YAW_P: { value: 4, step: 0.01, min: 0, max: 10 },
+                YAW_VEL_P: { value: 4, step: 0.01, min: 0, max: 10 },
                 VERT_POS_P: { value: 900, step: 0.1, min: 0, max: 1000 },
                 VERT_POS_D: { value: 700, step: 0.1, min: 0, max: 1000 },
                 HORIZ_POS_P: { value: 500, step: 0.1, min: 0, max: 1000 },

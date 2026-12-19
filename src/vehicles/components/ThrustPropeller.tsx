@@ -41,6 +41,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     debuggerArrowScale = 35,
 
     // Other group props from parent
+    id,
     ...props
 }, ref) => {
     /**
@@ -62,6 +63,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      * Control preset
      */
     const localPos = useRef<THREE.Vector3>(new THREE.Vector3())
+    const leverArm = useRef<THREE.Vector3>(new THREE.Vector3())
     const localQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const worldPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
@@ -89,7 +91,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     /**
      * Register propeller information
      */
-    const propellerId = useMemo(() => String(props.id ?? generateUUID()), [props.id]);
+    const propellerId = useMemo(() => String(id ?? generateUUID()), [id]);
     const propellerInfo = useRef<PropellerInfoType>({
         // propeller base info
         id: propellerId,
@@ -237,7 +239,11 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         thrustDir.current.set(0, invertThrust ? -1 : 1, 0).applyQuaternion(localQuat.current);
         thrustForce.current.copy(thrustDir.current).multiplyScalar(maxThrust);
 
-        leverageTorque.current.crossVectors(localPos.current, thrustForce.current);
+        // Lever arm is measured from the centre of mass, localPos stays relative to the body origin
+        const vehicleBody = vehicleValue?.body.current
+        if (!vehicleBody) return
+        leverArm.current.subVectors(worldPos.current, vehicleBody.worldCom()).applyQuaternion(vehicleInvertQuat.current);
+        leverageTorque.current.crossVectors(leverArm.current, thrustForce.current);
         reactionTorqueDir.current.set(0, invertTorque ? -1 : 1, 0).applyQuaternion(localQuat.current);
         reactionTorque.current.copy(reactionTorqueDir.current).multiplyScalar(maxThrust * torqueRatio)
         torqueInfluence.current.copy(leverageTorque.current).add(reactionTorque.current);
@@ -255,7 +261,9 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         propellerInfo.current.torqueDir = reactionTorqueDir.current
         propellerInfo.current.torquePot = torqueInfluence.current
         propellerInfo.current.throttle = throttle.current
-    }, [invertThrust, invertTorque, maxThrust, torqueRatio])
+        propellerInfo.current.maxThrust = maxThrust
+        propellerInfo.current.torqueRatio = torqueRatio
+    }, [invertThrust, invertTorque, maxThrust, torqueRatio, vehicleValue])
 
     /**
      * Update propeller model function

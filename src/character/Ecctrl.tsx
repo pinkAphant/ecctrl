@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@react-three/rapier";
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, useEffect } from "react";
-import { QueryFilterFlags, type Collider, type ColliderShapeCastHit, type RayColliderIntersection } from "@dimforge/rapier3d-compat";
+import { type Collider, type ColliderShapeCastHit, type RayColliderIntersection } from "@dimforge/rapier3d-compat";
 import { clamp } from "three/src/math/MathUtils.js";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData } from "../curves/CurveLUT";
@@ -105,6 +105,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
   // Keypress state preset
   const jumpElapsedTime = useRef<number>(0)
   const jumpActive = useRef<boolean>(false)
+  const jumpPushed = useRef<boolean>(false)
   const canJumpAgain = useRef<boolean>(true)
   const runActive = useRef<boolean>(false)
   const canRunAgain = useRef<boolean>(false)
@@ -424,7 +425,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       forwardDirection.current.projectOnPlane(referenceUpAxis).normalize();
       rightwardDirection.current.crossVectors(forwardDirection.current, referenceUpAxis).normalize();
     }
-  }, [useCustomForward, referenceUpAxis])
+  }, [useCustomForward, referenceUpAxis, camera])
 
   /**
    * User input function
@@ -558,7 +559,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         }
         return true
       },
-      QueryFilterFlags.EXCLUDE_SENSORS,
+      rapier.QueryFilterFlags.EXCLUDE_SENSORS,
       undefined,
       undefined,
       body,
@@ -596,7 +597,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         rayCast,
         rayLength,
         false,
-        QueryFilterFlags.EXCLUDE_SENSORS,
+        rapier.QueryFilterFlags.EXCLUDE_SENSORS,
         undefined,
         undefined,
         body,
@@ -629,7 +630,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         0,
         rayLength,
         false,
-        QueryFilterFlags.EXCLUDE_SENSORS,
+        rapier.QueryFilterFlags.EXCLUDE_SENSORS,
         undefined,
         undefined,
         body,
@@ -697,7 +698,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
     if (!rayHitBody.current || rayHitBody.current.bodyType() !== 0 || !isOnGround.current) return
     // Apply opposite force to standing object
-    const impulseMag = Math.max(-floatingImpulse.current.dot(upAxis.current), 0)
+    const impulseMag = Math.max(floatingImpulse.current.dot(upAxis.current), 0)
     const weightMag = body.mass() * referenceGravityMag.current * world.timestep // I = F * dt = m * g * dt
     // Gravity is not applied when onGround, so impulseMag is 0 at stable condition, need to apply a constant weightMag
     characterMassImpulse.current.copy(gravityDir.current).multiplyScalar(Math.max(impulseMag, weightMag) * massRatio.current)
@@ -753,7 +754,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
    */
   const isOnMovingObjectDetect = useCallback((body: RapierRigidBody) => {
     // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
-    if (followPlatform && rayHitBody.current && isOnGround.current && (rayHitBody.current.bodyType() === 0 || rayHitBody.current.bodyType() === 2)) {
+    if (followPlatform && rayHitBody.current && isOnGround.current && rayHitBody.current.bodyType() !== 1) {
       isOnMovingObject.current = true;
 
       // Find the proper rigid body mass ratio
@@ -813,7 +814,9 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     jumpVelocityVec.current.copy(relativeVelOnPlane.current).add(movingObjectVelocity.current).addScaledVector(jumpDirection.current, jumpVel)
     body.setLinvel(jumpVelocityVec.current, true);
     // Apply oppsite impulse to ground
-    if (applyCounterJumpImp && rayHitBody.current && rayHitBody.current.bodyType() === 0) {
+    // One push per jump, this function runs on every frame the jump is active and still grounded
+    if (applyCounterJumpImp && !jumpPushed.current && rayHitBody.current && rayHitBody.current.bodyType() === 0) {
+      jumpPushed.current = true
       // jumpImpulseToGround.current.copy(characterMassImpulse.current).multiplyScalar(massRatio.current * counterJumpImpFactor)
       jumpImpulseToGround.current.copy(jumpDirection.current).multiplyScalar(-body.mass() * jumpVel * massRatio.current * counterJumpImpFactor)
       rayHitBody.current.applyImpulseAtPoint(jumpImpulseToGround.current, standingPoint.current, true);
@@ -860,6 +863,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       if (jumpPressed && canJumpAgain.current) {
         jumpActive.current = true
         jumpElapsedTime.current = 0
+        jumpPushed.current = false
         canJumpAgain.current = false
       }
       // Once jump key is released, allow jumping again
