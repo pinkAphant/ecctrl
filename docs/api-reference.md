@@ -28,7 +28,7 @@ import { CurveEditorPlugin } from "ecctrl/leva";
 | --- | --- |
 | `ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
 | `ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle/wheel/propeller types |
-| `ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore` |
+| `ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, gamepad polling helpers, `useInputStore` |
 | `ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
 | `ecctrl/gravity` | `useCustomGravity` |
 | `ecctrl/camera` | `EcctrlCameraControls` |
@@ -197,6 +197,7 @@ Methods:
 | Method | Signature | Description |
 | --- | --- | --- |
 | `setMovement` | `(state: MovementInput) => void` | Partially updates character input. |
+| `resetMovement` | `() => void` | Clears all movement input (digital axes, joystick, run, jump). |
 | `setLockForward` | `(lock: boolean) => void` | Updates `lockForward` at runtime. |
 | `setForwardDir` | `(dir: THREE.Vector3) => void` | Sets custom forward direction when `useCustomForward` is true. |
 
@@ -706,6 +707,9 @@ import {
   VirtualButton,
   useJoystickStore,
   useButtonStore,
+  createGamepadSnapshot,
+  pollStandardGamepad,
+  useInputStore,
 } from "ecctrl/input";
 ```
 
@@ -760,6 +764,44 @@ export interface ButtonStoreState {
 }
 ```
 
+### Gamepad
+
+`pollStandardGamepad(snapshot, options?)` is a zero-allocation per-frame W3C Standard Gamepad reader. It writes into a reusable `StandardGamepadSnapshot` created by `createGamepadSnapshot()`.
+
+| Snapshot field | Description |
+| --- | --- |
+| `connected`, `index`, `id`, `mapping` | Selected controller info. |
+| `leftStick`, `rightStick` | Deadzoned sticks in Ecctrl coordinates (`+X` right, `+Y` forward/up). |
+| `rawLeftStick`, `rawRightStick` | Undeadzoned sticks with W3C `axes[1]` / `axes[3]` negated. |
+| `lt`, `rt` | Analog triggers `[0, 1]`. |
+| `throttle` | Net continuous throttle `rt - lt` in `[-1, 1]`. |
+| `buttonsDown`, `buttonsPressed`, `buttonsReleased` | 17-bit masks (bits 0..16) for held / newly pressed / newly released buttons. |
+| `woke` | True when any button, raw stick, or trigger passes `wakeThreshold`. |
+
+`PollGamepadOptions`: `deadzone` (`0.12`), `exponent` (`1.3`), `triggerThreshold` (`0.45`), `wakeThreshold` (`0.22`), `preferredIndex`, `getGamepads`. Defaults read `navigator.getGamepads()`.
+
+`applyRadialDeadzone(rawX, rawY, deadzone?, exponent?, out?)` applies the scaled radial deadzone with a power response curve; pass `out` to avoid allocations.
+
+Button helpers: `isXboxButtonDown`, `isXboxButtonPressed`, `isXboxButtonReleased`, `firstPressedXboxButton`. Metadata: `INDEX_TO_XBOX_BUTTON`, `XBOX_BUTTON_INDEX`, `XBOX_BUTTON_META`.
+
+### Input Store
+
+`useInputStore` holds the active modality, gamepad status, tuning, and rebindable actions.
+
+```ts
+export interface InputTuning {
+  readonly deadzone: number;
+  readonly deadzoneExponent: number;
+  readonly lookSensitivity: number;
+  readonly invertY: boolean;
+  readonly touchVehicleMode: "split" | "stick" | "slider";
+}
+```
+
+`DEFAULT_INPUT_TUNING` sets `deadzone: 0.12`, `deadzoneExponent: 1.3`, `lookSensitivity: 1`, `invertY: false`, `touchVehicleMode: "split"`. `DEFAULT_INPUT_BINDINGS` provides `foot.*`, `vehicle.*`, `flight.*`, and `hud.*` actions, each with `{ kbm, xbox }` tokens.
+
+Store methods: `setModality`, `setGamepadStatus`, `setTuning`, `registerBindings`, `setBinding`, `swapBinding`, `findConflict`, `resetBindings`, `saveToStorage`, `loadFromStorage`. Persistence uses `localStorage` key `ecctrl:input-config:v1` and validates loaded values before applying them.
+
 ## Animation State
 
 Import:
@@ -778,7 +820,7 @@ import {
 ### EcctrlAnimationState
 
 ```ts
-export type EcctrlAnimationState =
+export type EcctrlDefaultAnimationState =
   | "IDLE"
   | "WALK"
   | "RUN"
@@ -786,7 +828,13 @@ export type EcctrlAnimationState =
   | "JUMP_IDLE"
   | "JUMP_FALL"
   | "JUMP_LAND";
+
+export type EcctrlAnimationState =
+  | EcctrlDefaultAnimationState
+  | (string & {});
 ```
+
+The union keeps autocomplete for the default states while accepting any string, so a custom `resolver` or a direct `setAnimationState` call can use your own states (`"SWIM"`, `"CLIMB"`, …).
 
 ### EcctrlAnimationStateControllerProps
 

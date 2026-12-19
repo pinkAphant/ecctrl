@@ -17,3 +17,36 @@ export type { JoystickState, JoystickStoreState } from "./input/stores/useJoysti
 
 export { useButtonStore } from "./input/stores/useButtonStore";
 export type { ButtonStoreState } from "./input/stores/useButtonStore";
+
+export {
+  INDEX_TO_XBOX_BUTTON,
+  XBOX_BUTTON_INDEX,
+  XBOX_BUTTON_META,
+  applyRadialDeadzone,
+  createGamepadSnapshot,
+  firstPressedXboxButton,
+  isXboxButtonDown,
+  isXboxButtonPressed,
+  isXboxButtonReleased,
+  pollStandardGamepad,
+} from "./input/gamepad";
+export type {
+  GamepadButtonLike,
+  GamepadLike,
+  InputModality,
+  PollGamepadOptions,
+  StandardGamepadSnapshot,
+  XboxAxisToken,
+  XboxButtonGlyphMeta,
+  XboxButtonId,
+  XboxInputToken,
+} from "./input/gamepad";
+
+export { DEFAULT_INPUT_BINDINGS, DEFAULT_INPUT_TUNING, useInputStore } from "./input/stores/useInputStore";
+export type {
+  ActionBinding,
+  BindingDevice,
+  InputStoreState,
+  InputTuning,
+  TouchVehicleControlMode,
+} from "./input/stores/useInputStore";

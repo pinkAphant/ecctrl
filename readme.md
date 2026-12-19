@@ -371,6 +371,8 @@ Default states:
 "IDLE" | "WALK" | "RUN" | "JUMP_START" | "JUMP_IDLE" | "JUMP_FALL" | "JUMP_LAND"
 ```
 
+The state type is open: a custom `resolver` or `setAnimationState` call can return any state string of your own.
+
 Basic setup:
 
 ```tsx
@@ -396,7 +398,7 @@ function AnimatedCharacterModel() {
   const animationState = useEcctrlAnimationStore((state) => state.animationState);
 
   useEffect(() => {
-    const action = actions[ANIMATION_MAP[animationState]];
+    const action = actions[ANIMATION_MAP[animationState as keyof typeof ANIMATION_MAP]];
     if (!action) return;
 
     action.reset().fadeIn(0.15).play();

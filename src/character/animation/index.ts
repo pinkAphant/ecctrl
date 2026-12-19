@@ -12,6 +12,7 @@ export { resolveEcctrlAnimationState } from "./resolveAnimationState";
 export { useEcctrlAnimationStore } from "./useEcctrlAnimationStore";
 export type { EcctrlAnimationStoreState } from "./useEcctrlAnimationStore";
 export type {
+  EcctrlDefaultAnimationState,
   EcctrlAnimationState,
   EcctrlAnimationStateContext,
   EcctrlAnimationStateResolver,
