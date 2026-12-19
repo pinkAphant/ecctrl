@@ -927,6 +927,16 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Early exit if no vehicle body
         if (!vehicleBody) return
 
+        // Rapier zeroes the body velocity when it sleeps. Freeze the wheel too so its
+        // residual spin cannot re-wake the body and keep the car creeping.
+        if (vehicleBody.isSleeping()) {
+            wheelAngVel.current = 0
+            smoothedLngImpulse.current = 0
+            smoothedLatImpulse.current = 0
+            lngFrictionImp.current.set(0, 0, 0)
+            latFrictionImp.current.set(0, 0, 0)
+        }
+
         // Update vehicle info & wheel info
         updateVehicleInfo(vehicleBody)
 

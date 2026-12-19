@@ -31,6 +31,16 @@ import {
 
 type TransmissionMode = "auto" | "manual"
 
+const hasVehicleInput = (input: VehicleInput) =>
+    Boolean(
+        input.forward || input.backward || input.steerLeft || input.steerRight || input.brake || input.boost ||
+        (input.throttle !== undefined && Math.abs(input.throttle) > 1e-4) ||
+        input.throttleUp || input.throttleDown || input.yawLeft || input.yawRight ||
+        input.pitchForward || input.pitchBackward || input.rollLeft || input.rollRight ||
+        Math.abs(input.joystickL?.x ?? 0) > 1e-4 || Math.abs(input.joystickL?.y ?? 0) > 1e-4 ||
+        Math.abs(input.joystickR?.x ?? 0) > 1e-4 || Math.abs(input.joystickR?.y ?? 0) > 1e-4
+    )
+
 const DEFAULT_CAR_CONFIG = {
     controlMode: "VELOCITY", // "VELOCITY"|"POSITION"
     // Engine and drive train
@@ -579,18 +589,20 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, []);
 
     // Apply wheels final impulse
-    const applyWheelImpulse = useCallback((wheels: WheelsInfoType, body: RapierRigidBody) => {
+    const applyWheelImpulse = useCallback((wheels: WheelsInfoType, body: RapierRigidBody, input: VehicleInput) => {
         if (!body) return
 
-        // wake up check: only wake up when any wheel has contact and non-zero velocity surface
+        // Wake up when the driver gives any input or a wheel stands on a moving platform.
+        // Wheels are frozen while asleep, so their spin no longer re-wakes the body.
         if (body.isSleeping()) {
-            let shouldWake = false
-            for (const wheel of wheels.values()) {
-                const w = wheel.current
-                if (!w.rayHit) continue
-                if (w.isOnPlatform || Math.abs(w.wheelLinVel) > 1e-4) {
-                    shouldWake = true
-                    break
+            let shouldWake = hasVehicleInput(input)
+            if (!shouldWake) {
+                for (const wheel of wheels.values()) {
+                    const w = wheel.current
+                    if (w.rayHit && w.isOnPlatform) {
+                        shouldWake = true
+                        break
+                    }
                 }
             }
 
@@ -621,7 +633,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         velocityBasedCarControl(input, wheels)
 
         // Apply drive/brake/friction impulse from shape cast wheels
-        applyWheelImpulse(wheels, body)
+        applyWheelImpulse(wheels, body, input)
     }, [applyWheelImpulse, updateTransmission, velocityBasedCarControl])
 
     /**
