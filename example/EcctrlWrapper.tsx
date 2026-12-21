@@ -401,7 +401,12 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             Flip: button(() => {
                 if (!vehicle1Ref.current) return
                 const rotZ180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
-                vehicle1Ref.current.body.setRotation(vehicle1Ref.current.currQuat.multiply(rotZ180), true);
+                vehicle1Ref.current.body.setRotation(vehicle1Ref.current.currQuat.clone().multiply(rotZ180), true);
+            }),
+            "Flip Side": button(() => {
+                if (!vehicle1Ref.current) return
+                const rotZ90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+                vehicle1Ref.current.body.setRotation(vehicle1Ref.current.currQuat.clone().multiply(rotZ90), true);
             }),
             enable: true,
             canSleep: true,

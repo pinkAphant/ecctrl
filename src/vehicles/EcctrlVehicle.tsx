@@ -28,6 +28,20 @@ import {
     type WaterConfigType,
     type WaterState,
 } from "./waterControl";
+import {
+    DEFAULT_HELI_CONFIG,
+    createHeliState,
+    stepHeliControl,
+    type HeliConfigType,
+    type HeliState,
+} from "./heliControl";
+import {
+    DEFAULT_FLIGHT_CONFIG,
+    createFlightState,
+    stepFlightControl,
+    type FlightConfigType,
+    type FlightState,
+} from "./flightControl";
 
 type TransmissionMode = "auto" | "manual"
 
@@ -124,6 +138,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     carConfig = {},
     // Drone control setups
     droneConfig = {},
+    // Helicopter control setups
+    heliConfig,
+    // Fixed-wing flight control setups
+    flightConfig,
     // Water control setups
     waterConfig,
     // Gravity setups
@@ -144,9 +162,30 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const droneControlConfig = useMemo(() => ({ ...DEFAULT_DRONE_CONFIG, ...droneConfig }), [droneConfig])
 
     /**
-     * Water controller preset
+     * Water, helicopter & fixed-wing flight controller presets
      */
     const isWaterVehicle = waterConfig !== undefined
+    const isHeliVehicle = heliConfig !== undefined || droneControlConfig.controlMode === "HELI"
+    const isFlightVehicle = flightConfig !== undefined || droneControlConfig.controlMode === "FLIGHT"
+    const heliControlConfig = useMemo(() => ({
+        ...DEFAULT_HELI_CONFIG,
+        ...(droneControlConfig.controlMode === "HELI" ? {
+            maxYawRate: droneControlConfig.maxYawRate,
+            maxHorizSpeed: droneControlConfig.maxHorizSpeed,
+            maxVertSpeed: droneControlConfig.maxVertSpeed,
+            maxTiltAngle: droneControlConfig.maxTiltAngle,
+            airDragFactor: droneControlConfig.airDragFactor,
+            TILT_P: droneControlConfig.TILT_P,
+            TILT_D: droneControlConfig.TILT_D,
+            YAW_VEL_P: droneControlConfig.YAW_VEL_P,
+            HORIZ_VEL_P: droneControlConfig.HORIZ_VEL_P,
+            VERT_VEL_P: droneControlConfig.VERT_VEL_P,
+        } : {}),
+        ...heliConfig,
+    }), [droneControlConfig, heliConfig])
+    const heliState = useRef<HeliState>(createHeliState())
+    const flightControlConfig = useMemo(() => ({ ...DEFAULT_FLIGHT_CONFIG, ...flightConfig }), [flightConfig])
+    const flightState = useRef<FlightState>(createFlightState())
     const waterControlConfig = useMemo(() => ({ ...DEFAULT_WATER_CONFIG, ...waterConfig }), [waterConfig])
     const waterState = useRef<WaterState>({
         submergedFraction: 0,
@@ -423,6 +462,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             propeller.current.finalThrottle = 0
             propeller.current.setThrottle?.(0)
         })
+        heliState.current.airborne = false
+        heliState.current.collective = 0
+        heliState.current.tailThrottle = 0
+        flightState.current.throttle = 0
     }, [])
 
     /**
@@ -449,6 +492,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         get driveRatio() { return driveRatio.current },
         get engineRPM() { return engineRPM.current },
         get waterState() { return waterState.current },
+        get heliState() { return heliState.current },
+        get flightState() { return flightState.current },
         setMovement,
         resetMovement,
         setTarget,
@@ -1023,10 +1068,30 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (wheelsInfo.current.size > 0) applyCarControl(wheelsInfo.current, vehicleRef.current, movementState.current)
 
         /**
-         * Apply drone control logics
-         * whenever there is a propeller component
+         * Apply propulsion & aerodynamic control logics (water, helicopter, fixed-wing flight, or multi-rotor drone)
          */
         if (isWaterVehicle) applyWaterControl(propellersInfo.current, vehicleRef.current, movementState.current)
+        else if (isHeliVehicle) stepHeliControl({
+            propellers: propellersInfo.current,
+            wheels: wheelsInfo.current,
+            body: vehicleRef.current,
+            input: movementState.current,
+            upAxis: upAxis.current,
+            gravityMag: referenceGravityMag.current,
+            dt: world.timestep,
+            enableCustomGravity,
+            config: heliControlConfig,
+            state: heliState.current,
+        })
+        else if (isFlightVehicle) stepFlightControl({
+            propellers: propellersInfo.current,
+            body: vehicleRef.current,
+            input: movementState.current,
+            dt: world.timestep,
+            enableCustomGravity,
+            config: flightControlConfig,
+            state: flightState.current,
+        })
         else if (propellersInfo.current.size > 0) applyDroneControl(propellersInfo.current, vehicleRef.current, movementState.current)
     })
 
@@ -1104,7 +1169,7 @@ export type CarConfigType = {
 };
 
 export type DroneConfigType = {
-    controlMode?: "VELOCITY" | "POSITION",
+    controlMode?: "VELOCITY" | "POSITION" | "HELI" | "FLIGHT",
     maxYawRate?: number,
     maxHorizSpeed?: number,
     maxVertSpeed?: number,
@@ -1133,6 +1198,10 @@ export interface EcctrlVehicleProps extends RigidBodyProps {
     carConfig?: Partial<CarConfigType>
     // Drone control setups
     droneConfig?: Partial<DroneConfigType>
+    // Helicopter control setups
+    heliConfig?: Partial<HeliConfigType>
+    // Fixed-wing flight control setups
+    flightConfig?: Partial<FlightConfigType>
     // Water control setups
     waterConfig?: Partial<WaterConfigType>
     // Gravity setups
@@ -1163,6 +1232,8 @@ export interface EcctrlVehicleHandle {
     readonly driveRatio: number
     readonly engineRPM: number
     readonly waterState: Readonly<WaterState>
+    readonly heliState: Readonly<HeliState>
+    readonly flightState: Readonly<FlightState>
     setMovement: (state: VehicleInput) => void
     resetMovement: () => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void

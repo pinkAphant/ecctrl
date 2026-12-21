@@ -137,6 +137,32 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         return () => vehicleValue?.unregPropeller(propellerId)
     }, [vehicleValue, propellerId])
 
+    // Keep live registry metadata synchronized when props change dynamically
+    // (especially when `enable` toggles false while `useFrame` early-returns).
+    useEffect(() => {
+        const info = propellerInfo.current
+        info.name = name
+        info.enable = enable
+        info.maxThrust = maxThrust
+        info.boostMultiplier = boostMultiplier
+        info.torqueRatio = torqueRatio
+        info.invertThrust = invertThrust
+        info.invertTorque = invertTorque
+        if (!enable) {
+            info.finalThrottle = 0
+            info.throttle = 0
+            info.thrustImpulse.set(0, 0, 0)
+            info.torqueImpulse.set(0, 0, 0)
+            info.lx = 0
+            info.ly = 0
+            info.lz = 0
+            info.ax = 0
+            info.ay = 0
+            info.az = 0
+            setThrottle(0)
+        }
+    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, setThrottle, torqueRatio])
+
     /**
      * Debug indicators preset
      */
