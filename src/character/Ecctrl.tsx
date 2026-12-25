@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@react-three/rapier";
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, useEffect } from "react";
-import { QueryFilterFlags, type Collider, type ColliderShapeCastHit, type RayColliderIntersection } from "@dimforge/rapier3d-compat";
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat";
 import { clamp } from "three/src/math/MathUtils.js";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData } from "../curves/CurveLUT";
@@ -559,7 +559,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         }
         return true
       },
-      QueryFilterFlags.EXCLUDE_SENSORS,
+      rapier.QueryFilterFlags.EXCLUDE_SENSORS,
       undefined,
       undefined,
       body,
@@ -597,7 +597,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         rayCast,
         rayLength,
         false,
-        QueryFilterFlags.EXCLUDE_SENSORS,
+        rapier.QueryFilterFlags.EXCLUDE_SENSORS,
         undefined,
         undefined,
         body,
@@ -630,7 +630,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         0,
         rayLength,
         false,
-        QueryFilterFlags.EXCLUDE_SENSORS,
+        rapier.QueryFilterFlags.EXCLUDE_SENSORS,
         undefined,
         undefined,
         body,

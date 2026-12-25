@@ -13,7 +13,7 @@ import { VehicleContext } from "../EcctrlVehicle"
 import { useFrame, type ThreeElements } from "@react-three/fiber"
 import { type RapierRigidBody, useRapier } from "@react-three/rapier"
 import { clamp, generateUUID } from "three/src/math/MathUtils.js"
-import { type Collider, type ColliderShapeCastHit, type RayColliderIntersection, QueryFilterFlags } from "@dimforge/rapier3d-compat"
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat"
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData, type CurveLUT } from "../../curves/CurveLUT";
 import type { EcctrlUserDataType, ForwardRefComponent } from "../../shared/types";
@@ -541,7 +541,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
                 rayCast,
                 rayLength + rayShapeR,
                 false,
-                QueryFilterFlags.EXCLUDE_SENSORS,
+                rapier.QueryFilterFlags.EXCLUDE_SENSORS,
                 undefined,
                 undefined,
                 body,
@@ -556,7 +556,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
                 0,
                 rayLength,
                 false,
-                QueryFilterFlags.EXCLUDE_SENSORS,
+                rapier.QueryFilterFlags.EXCLUDE_SENSORS,
                 undefined,
                 undefined,
                 body,
