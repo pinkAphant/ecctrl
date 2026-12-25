@@ -525,6 +525,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             if (!shouldWake) return
             body.wakeUp()
+            return
         }
 
         wheels.forEach((wheel) => {
