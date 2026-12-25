@@ -81,6 +81,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     debuggerArrowScale = 10,
 
     // Other group props from parent
+    id,
     ...props
 }, ref) => {
     /**
@@ -226,7 +227,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     /**
      * Register wheel information
      */
-    const wheelId = useMemo(() => String(props.id ?? generateUUID()), [props.id]);
+    const wheelId = useMemo(() => String(id ?? generateUUID()), [id]);
     const wheelInfo = useRef<WheelInfoType>({
         // wheel base info
         id: wheelId,
@@ -328,11 +329,27 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     wheelInfo.current.driveWheel = driveWheel
     wheelInfo.current.driveTorqueWeight = driveTorqueWeight
     wheelInfo.current.steerWheel = steerWheel
+    wheelInfo.current.brakeWheel = brakeWheel
+
+    React.useLayoutEffect(() => {
+        const info = wheelInfo.current
+        info.enable = enable
+        if (enable) return
+        info.rayHit = null
+        info.rayHitBody = null
+        info.isOnPlatform = false
+        info.floatImp.set(0, 0, 0)
+        info.lngFricImp.set(0, 0, 0)
+        info.latFricImp.set(0, 0, 0)
+        smoothedLngImpulse.current = 0
+        smoothedLatImpulse.current = 0
+    }, [enable])
 
     /**
      * Register the wheel to vehicle on mount, and unregister on unmount
      */
     useEffect(() => {
+        wheelInfo.current.id = wheelId
         vehicleValue?.regWheel(wheelInfo)
         return () => vehicleValue?.unregWheel(wheelId)
     }, [vehicleValue, wheelId, driveWheel, driveTorqueWeight, steerWheel])
@@ -489,7 +506,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     /**
      * Update shape cast info
      */
-    const updateShapeCastDir = useCallback(() => {
+    const updateShapeCastDir = useCallback((vehicleBody: RapierRigidBody) => {
         if (!shapeCastWheelRef.current) return
 
         // Steer and gather world pos/quat
@@ -506,7 +523,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         rayLeftAxis.current.crossVectors(rayUpAxis.current, rayFWDAxis.current).normalize();
 
         // Ray velocity combind with linvel and angvel
-        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehiclePos.current)
+        distFromRayOriginToVehicle.current.copy(rayOrigin.current).sub(vehicleBody.worldCom())
         angvelToLinvel.current.crossVectors(vehicleAngVel.current, distFromRayOriginToVehicle.current)
         rayOriginVel.current.copy(vehicleLinVel.current).add(angvelToLinvel.current)
 
@@ -601,11 +618,6 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             // Retrieve ray hit point friction
             if (rayHitPointFriction.current !== hitCollider.friction())
                 rayHitPointFriction.current = hitCollider.friction() ?? 0
-            // Compute spring and damping force
-            const springForce = springK * Math.max(0, rayLength - suspensionToi.current);
-            const dampingForce = dampingC * rayHitPointVelocity.current.dot(rayUpAxis.current);
-            // Compute needed floating force
-            floatingImpulse.current.copy(rayHitPointNormal.current).multiplyScalar(springForce - dampingForce).multiplyScalar(world.timestep);
         } else {
             // Reset contact state when no hit
             rayHitBody.current = null
@@ -613,15 +625,28 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
             rayHitPointFriction.current = 0
             floatingImpulse.current.set(0, 0, 0)
         }
-    }, [groundDetection, rayCast, rayShape, rayLength, rayShapeR, rayShapeH, springK, dampingC, ecctrlVehicleRayFilter])
+    }, [groundDetection, rayCast, rayShape, rayLength, rayShapeR, rayShapeH, ecctrlVehicleRayFilter])
+
+    /**
+     * Compute suspension floating impulse after relative velocity is up to date
+     */
+    const computeFloatingImpulse = useCallback(() => {
+        if (!rayHitBody.current) {
+            floatingImpulse.current.set(0, 0, 0)
+            return
+        }
+        const springForce = springK * Math.max(0, rayLength - suspensionToi.current);
+        const dampingForce = dampingC * rayHitPointVelocity.current.dot(rayUpAxis.current);
+        floatingImpulse.current.copy(rayHitPointNormal.current).multiplyScalar(springForce - dampingForce).multiplyScalar(world.timestep);
+    }, [rayLength, springK, dampingC])
 
     /**
      * Detect is on a moving object
      */
     const isOnMovingObjectDetect = useCallback((body: RapierRigidBody) => {
         // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
-        if (followPlatform && rayHitBody.current && (rayHitBody.current.bodyType() === 0 || rayHitBody.current.bodyType() === 2)) {
-            isOnMovingObject.current = true;
+        if (followPlatform && rayHitBody.current && !rayHitBody.current.isFixed()) {
+            isOnMovingObject.current = true
 
             // Find the proper rigid body mass ratio
             if (rayHitBody.current.bodyType() === 0) {
@@ -631,8 +656,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
                 massRatio.current = 1
             }
 
-            // Calculate distance between rayOrigin and moving object
-            movingObjectPosition.current.copy(rayHitBody.current.translation())
+            // Calculate distance between rayOrigin and moving object centre of mass
+            movingObjectPosition.current.copy(rayHitBody.current.worldCom())
             distanceFromOriginToObjectPoint.current.copy(rayOrigin.current).sub(movingObjectPosition.current);
             // Moving object linear velocity
             movingObjectLinearVelocity.current.copy(rayHitBody.current.linvel())
@@ -679,7 +704,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const currSteerConfig = steerWheelConfig.current
 
         // Compute drive torque based on drive demand, max drive torque, drive ratio, reverse scale and engine torque curve (based on current wheel angular velocity)
-        if (driveWheel && currDriveConfig && currDriveConfig.maxDriveTorque !== 0) {
+        if (driveWheel && currDriveConfig) {
             const maxAngVel = currDriveConfig.maxWheelAngVel * (driveDemand.current < 0 ? currDriveConfig.reverseRPMScale : 1)
             const angvelRatio = maxAngVel > 0 ? Math.abs(wheelAngVel.current) / maxAngVel : 1
             driveTorque.current = driveDemand.current
@@ -701,7 +726,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         if (brakeWheel) {
             brakeTorque.current = brakeDemand.current * maxBrakeTorque
         }
-    }, [driveWheel, driveInvert, maxBrakeTorque, steerWheel, steerInvert])
+    }, [driveWheel, driveInvert, brakeWheel, maxBrakeTorque, steerWheel, steerInvert])
 
     /**
      * Steering wheel function
@@ -731,10 +756,15 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Early exit if no contact, no need to compute friction
         if (!rayHitBody.current) {
             wheelSupportForceMag.current = wheelMass * gravityMag
-            effectiveInertia.current = wheelInertia + (wheelSupportForceMag.current / gravityMag) * rayShapeR * rayShapeR;
+            effectiveInertia.current = wheelInertia + wheelMass * rayShapeR * rayShapeR;
             lngSlipRatio.current = 0
             latSlipRatio.current = 0
             slipStrength.current = 0
+            // Drop the friction from the last contact, so landing starts clean
+            smoothedLngImpulse.current = 0
+            smoothedLatImpulse.current = 0
+            lngFrictionImp.current.set(0, 0, 0)
+            latFrictionImp.current.set(0, 0, 0)
             return
         }
 
@@ -742,8 +772,11 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const floatingImpMag = Math.max(floatingImpulse.current.dot(rayHitPointNormal.current), 0)
         wheelSupportForceMag.current = floatingImpMag / world.timestep
 
+        // Turn support force into carried mass; fall back only at exactly zero gravity to avoid dividing by zero
+        const carriedMass = wheelSupportForceMag.current / (gravityMag > 0 ? gravityMag : 9.81)
+
         // Based on the support force, compute the effective inertia of the wheel
-        effectiveInertia.current = wheelInertia + (wheelSupportForceMag.current / gravityMag) * rayShapeR * rayShapeR;
+        effectiveInertia.current = wheelInertia + carriedMass * rayShapeR * rayShapeR;
 
         // Retrieve longitudinal and lateral axis on the contact plane
         lngAxis.current.copy(rayFWDAxis.current).projectOnPlane(rayHitPointNormal.current).normalize()
@@ -776,15 +809,30 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const maxLngImp = wheelSupportForceMag.current * finalLngSlipValue * frictionCoef.current * world.timestep * lngFrictionEllipseScale
         const maxLatImp = wheelSupportForceMag.current * finalLatSlipValue * frictionCoef.current * world.timestep * latFrictionEllipseScale
 
-        // Compute desired longitudinal and lateral friction impulse based on slip and speed
-        desiredLngImpulse.current = slipDiff * effectiveInertia.current / (rayShapeR * rayShapeR)
-        desiredLatImpulse.current = latContactVel * (wheelSupportForceMag.current / gravityMag)
+        // Compute desired longitudinal and lateral friction impulse based on slip and speed.
+        // Undriven free-rolling wheels (e.g. aircraft landing gear or non-driven axles) only spin up
+        // hub/tire rotational inertia rather than fighting acceleration with 100% of carried vehicle mass.
+        const isBrakingNow = brakeWheel && Math.abs(brakeTorque.current) > 1e-5
+        const lngCoupledInertia = (driveWheel || isBrakingNow)
+            ? effectiveInertia.current
+            : Math.max(wheelInertia, 0.04 * carriedMass * rayShapeR * rayShapeR)
+        desiredLngImpulse.current = slipDiff * lngCoupledInertia / (rayShapeR * rayShapeR)
+        desiredLatImpulse.current = latContactVel * carriedMass
 
-        // Clamp the desired friction impulse within the friction ellipse
-        const ellipseUsage = Math.sqrt(desiredLngImpulse.current / maxLngImp * desiredLngImpulse.current / maxLngImp + desiredLatImpulse.current / maxLatImp * desiredLatImpulse.current / maxLatImp);
-        if (ellipseUsage > 1.0) {
-            desiredLngImpulse.current /= ellipseUsage;
-            desiredLatImpulse.current /= ellipseUsage;
+        // Clamp the desired friction impulse within the friction ellipse without dividing by zero
+        if (maxLngImp <= 0 || maxLatImp <= 0) {
+            if (maxLngImp <= 0) desiredLngImpulse.current = 0;
+            if (maxLatImp <= 0) desiredLatImpulse.current = 0;
+            if (maxLngImp > 0) desiredLngImpulse.current = clamp(desiredLngImpulse.current, -maxLngImp, maxLngImp);
+            if (maxLatImp > 0) desiredLatImpulse.current = clamp(desiredLatImpulse.current, -maxLatImp, maxLatImp);
+        } else {
+            const normLng = desiredLngImpulse.current / maxLngImp;
+            const normLat = desiredLatImpulse.current / maxLatImp;
+            const ellipseUsage = Math.sqrt(normLng * normLng + normLat * normLat);
+            if (ellipseUsage > 1.0) {
+                desiredLngImpulse.current /= ellipseUsage;
+                desiredLatImpulse.current /= ellipseUsage;
+            }
         }
 
         // Keep low-speed tires responsive while still allowing speed-based relaxation.
@@ -807,13 +855,20 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         const isBraking = brakeWheel && Math.abs(brakeTorque.current) > 0 && rayHitBody.current
         const isFreeRolling = !isDriving && !isBraking
 
-        // Friction reaction torque
-        if (rayHitBody.current) wheelAngVel.current -= (lngFrictionImp.current.dot(lngAxis.current) * rayShapeR) / effectiveInertia.current;
+        // Friction reaction torque (matched to longitudinal coupling inertia)
+        const lngCoupledInertia = (driveWheel || isBraking)
+            ? effectiveInertia.current
+            : Math.max(wheelInertia, 0.04 * effectiveInertia.current)
+        if (rayHitBody.current && lngCoupledInertia > 1e-8) {
+            wheelAngVel.current -= (lngFrictionImp.current.dot(lngAxis.current) * rayShapeR) / lngCoupledInertia;
+        }
 
-        // Rolling resistance
+        // Rolling resistance (passive dissipation; never reverses wheel spin direction)
         if ((rayHitBody.current && isFreeRolling) || (!rayHitBody.current && wheelAngVel.current !== 0)) {
             const rollingResistTorque = -rollingResistanceCoef * wheelSupportForceMag.current * wheelAngVel.current;
-            wheelAngVel.current += rollingResistTorque / effectiveInertia.current * world.timestep
+            const deltaOmega = (rollingResistTorque / Math.max(lngCoupledInertia, 1e-8)) * world.timestep;
+            if (Math.abs(deltaOmega) >= Math.abs(wheelAngVel.current)) wheelAngVel.current = 0;
+            else wheelAngVel.current += deltaOmega;
         }
 
         // Engine torque
@@ -920,7 +975,7 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         updateVehicleInfo(vehicleBody)
 
         // Update shape cast info: pos/dir/axis/vel
-        updateShapeCastDir()
+        updateShapeCastDir(vehicleBody)
 
         // Handle user input and update drive/brake torque and steer angle
         handleUserInput()
@@ -928,26 +983,33 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Update wheel steering angle based on input
         steeringWheel()
 
-        // Update ray hit info and compute floating impulse
+        // Update ray hit info
         floatVehicle(vehicleBody)
 
         // Detect if on a moving object
         isOnMovingObjectDetect(vehicleBody)
 
-        // Apply opposite wheel mass to standing object
-        applyMassOnStandCollider()
+        // Refresh contact fields for same-frame readers
+        wheelInfo.current.rayHit = groundDetection === "rayCast" ? rayHit.current : shapeRayHit.current
+        wheelInfo.current.rayHitBody = rayHitBody.current
+        wheelInfo.current.rayHitFriciton = rayHitPointFriction.current
+        wheelInfo.current.isOnPlatform = isOnMovingObject.current
 
-        // Apply opposite tire friction to standing object
-        applyFricitonOnStandCollider()
-
-        // Compute relative ray hit point velocity (with/without moving object)
+        // Compute relative ray hit point velocity (with/without moving object) using fresh hit normal
         computeRelativeVelocity()
+
+        // Compute suspension floating impulse using fresh relative velocity
+        computeFloatingImpulse()
 
         // Compute contact point friction coefficient
         computeContactFriction()
 
-        // Compute tire lng/lat impulse that will applied to the vehicle
+        // Compute tire lng/lat impulse that will be applied to the vehicle
         computeWheelFrictionImpulse(vehicleGravityMag)
+
+        // Apply opposite wheel mass and tire friction to standing object using this frame's impulses
+        applyMassOnStandCollider()
+        applyFricitonOnStandCollider()
 
         // Compute wheel rotation speed based on drive/brake torque and friction impulse, then apply the rotation to wheel angular velocity
         solveWheelRotation()

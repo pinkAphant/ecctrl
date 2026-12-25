@@ -26,6 +26,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
     // Base setups
     maxThrust = 500,
+    boostMultiplier = 1,
     torqueRatio = 0.6,
     invertThrust = false,
     invertTorque = false,
@@ -41,6 +42,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     debuggerArrowScale = 35,
 
     // Other group props from parent
+    id,
     ...props
 }, ref) => {
     /**
@@ -62,6 +64,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      * Control preset
      */
     const localPos = useRef<THREE.Vector3>(new THREE.Vector3())
+    const leverArm = useRef<THREE.Vector3>(new THREE.Vector3())
     const localQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
     const worldPos = useRef<THREE.Vector3>(new THREE.Vector3())
     const worldQuat = useRef<THREE.Quaternion>(new THREE.Quaternion())
@@ -72,7 +75,10 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     const reactionTorqueDir = useRef<THREE.Vector3>(new THREE.Vector3())
     const torqueInfluence = useRef<THREE.Vector3>(new THREE.Vector3())
     const throttle = useRef<number>(0)
-    const setThrottle = useCallback((value: number) => throttle.current = clamp(value, 0, 1), [])
+    const setThrottle = useCallback((value: number) => {
+        throttle.current = clamp(value, 0, 1)
+        propellerInfo.current.throttle = throttle.current
+    }, [])
 
     /**
      * Refs and handles
@@ -89,7 +95,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     /**
      * Register propeller information
      */
-    const propellerId = useMemo(() => String(props.id ?? generateUUID()), [props.id]);
+    const propellerId = useMemo(() => String(id ?? generateUUID()), [id]);
     const propellerInfo = useRef<PropellerInfoType>({
         // propeller base info
         id: propellerId,
@@ -99,6 +105,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
         // Base setups
         maxThrust,
+        boostMultiplier,
         torqueRatio,
         debuggerScale,
         invertThrust,
@@ -128,9 +135,36 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         az: 0,
     })
     useEffect(() => {
+        propellerInfo.current.id = propellerId
         vehicleValue?.regPropeller(propellerInfo)
         return () => vehicleValue?.unregPropeller(propellerId)
-    }, [vehicleValue])
+    }, [vehicleValue, propellerId])
+
+    // Keep live registry metadata synchronized when props change dynamically
+    // (especially when `enable` toggles false while `useFrame` early-returns).
+    useEffect(() => {
+        const info = propellerInfo.current
+        info.name = name
+        info.enable = enable
+        info.maxThrust = maxThrust
+        info.boostMultiplier = boostMultiplier
+        info.torqueRatio = torqueRatio
+        info.invertThrust = invertThrust
+        info.invertTorque = invertTorque
+        if (!enable) {
+            info.finalThrottle = 0
+            info.throttle = 0
+            info.thrustImpulse.set(0, 0, 0)
+            info.torqueImpulse.set(0, 0, 0)
+            info.lx = 0
+            info.ly = 0
+            info.lz = 0
+            info.ax = 0
+            info.ay = 0
+            info.az = 0
+            setThrottle(0)
+        }
+    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, setThrottle, torqueRatio])
 
     /**
      * Debug indicators preset
@@ -224,7 +258,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     /**
      * Update propeller info function 
      */
-    const updatePropellerInfo = useCallback(() => {
+    const updatePropellerInfo = useCallback((vehicleBody: RapierRigidBody) => {
         if (!thrustPropellerRef.current) return
 
         thrustPropellerRef.current.getWorldPosition(worldPos.current);
@@ -237,7 +271,9 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         thrustDir.current.set(0, invertThrust ? -1 : 1, 0).applyQuaternion(localQuat.current);
         thrustForce.current.copy(thrustDir.current).multiplyScalar(maxThrust);
 
-        leverageTorque.current.crossVectors(localPos.current, thrustForce.current);
+        // Lever arm is measured from the centre of mass, localPos stays relative to the body origin
+        leverArm.current.subVectors(worldPos.current, vehicleBody.worldCom()).applyQuaternion(vehicleInvertQuat.current);
+        leverageTorque.current.crossVectors(leverArm.current, thrustForce.current);
         reactionTorqueDir.current.set(0, invertTorque ? -1 : 1, 0).applyQuaternion(localQuat.current);
         reactionTorque.current.copy(reactionTorqueDir.current).multiplyScalar(maxThrust * torqueRatio)
         torqueInfluence.current.copy(leverageTorque.current).add(reactionTorque.current);
@@ -255,7 +291,12 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         propellerInfo.current.torqueDir = reactionTorqueDir.current
         propellerInfo.current.torquePot = torqueInfluence.current
         propellerInfo.current.throttle = throttle.current
-    }, [invertThrust, invertTorque, maxThrust, torqueRatio])
+        propellerInfo.current.name = name
+        propellerInfo.current.enable = enable
+        propellerInfo.current.maxThrust = maxThrust
+        propellerInfo.current.boostMultiplier = boostMultiplier
+        propellerInfo.current.torqueRatio = torqueRatio
+    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, torqueRatio])
 
     /**
      * Update propeller model function
@@ -313,13 +354,13 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         updateVehicleInfo(vehicleBody)
 
         // Update propeller info
-        updatePropellerInfo()
+        updatePropellerInfo(vehicleBody)
 
         // Update propeller models
         if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
 
         // Update debug indicators 
-        updateDebugger()
+        if (debug) updateDebugger()
     })
 
     return (
@@ -402,6 +443,7 @@ export type ThrustPropellerProps = ThreeElements['group'] & {
 
     // Base setups
     maxThrust?: number,
+    boostMultiplier?: number,
     torqueRatio?: number,
     invertThrust?: boolean,
     invertTorque?: boolean,

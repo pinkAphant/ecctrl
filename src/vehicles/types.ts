@@ -13,6 +13,7 @@ export type VehicleInput = {
   steerLeft?: boolean;
   steerRight?: boolean;
   brake?: boolean;
+  boost?: boolean;
 
   // General movement for drone
   throttleUp?: boolean;
