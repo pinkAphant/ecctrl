@@ -6,16 +6,19 @@
  * SPDX-License-Identifier: MIT
  */
 
-import type { EcctrlAnimationStateResolver } from "./types";
+import type {
+  EcctrlAnimationStateContext,
+  EcctrlDefaultAnimationState,
+} from "./types";
 
-export const resolveEcctrlAnimationState: EcctrlAnimationStateResolver = ({
+export const resolveEcctrlAnimationState = ({
   isOnGround,
   wasOnGround,
   isFalling,
   isMoving,
   runActive,
   jumpActive,
-}) => {
+}: EcctrlAnimationStateContext): EcctrlDefaultAnimationState => {
   if (jumpActive && wasOnGround) return "JUMP_START";
 
   if (isOnGround) {

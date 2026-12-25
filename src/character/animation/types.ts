@@ -8,7 +8,8 @@
 
 import type { EcctrlHandle } from "../Ecctrl";
 
-export type EcctrlAnimationState =
+/** States emitted by the default resolver. */
+export type EcctrlDefaultAnimationState =
   | "IDLE"
   | "WALK"
   | "RUN"
@@ -16,6 +17,9 @@ export type EcctrlAnimationState =
   | "JUMP_IDLE"
   | "JUMP_FALL"
   | "JUMP_LAND";
+
+/** Any state name. The default resolver emits EcctrlDefaultAnimationState; custom resolvers may return any string. */
+export type EcctrlAnimationState = EcctrlDefaultAnimationState | (string & {});
 
 export interface EcctrlAnimationStateContext {
   readonly handle: EcctrlHandle;

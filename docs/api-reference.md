@@ -769,6 +769,7 @@ import {
   EcctrlAnimationStateController,
   resolveEcctrlAnimationState,
   useEcctrlAnimationStore,
+  type EcctrlDefaultAnimationState,
   type EcctrlAnimationState,
   type EcctrlAnimationStateContext,
   type EcctrlAnimationStateResolver,
@@ -778,7 +779,7 @@ import {
 ### EcctrlAnimationState
 
 ```ts
-export type EcctrlAnimationState =
+export type EcctrlDefaultAnimationState =
   | "IDLE"
   | "WALK"
   | "RUN"
@@ -786,6 +787,8 @@ export type EcctrlAnimationState =
   | "JUMP_IDLE"
   | "JUMP_FALL"
   | "JUMP_LAND";
+
+export type EcctrlAnimationState = EcctrlDefaultAnimationState | (string & {});
 ```
 
 ### EcctrlAnimationStateControllerProps
