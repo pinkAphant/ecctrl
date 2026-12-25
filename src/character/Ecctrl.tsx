@@ -105,6 +105,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
   // Keypress state preset
   const jumpElapsedTime = useRef<number>(0)
   const jumpActive = useRef<boolean>(false)
+  const jumpPushed = useRef<boolean>(false)
   const canJumpAgain = useRef<boolean>(true)
   const runActive = useRef<boolean>(false)
   const canRunAgain = useRef<boolean>(false)
@@ -813,7 +814,9 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     jumpVelocityVec.current.copy(relativeVelOnPlane.current).add(movingObjectVelocity.current).addScaledVector(jumpDirection.current, jumpVel)
     body.setLinvel(jumpVelocityVec.current, true);
     // Apply oppsite impulse to ground
-    if (applyCounterJumpImp && rayHitBody.current && rayHitBody.current.bodyType() === 0) {
+    // One push per jump, this function runs on every frame the jump is active and still grounded
+    if (applyCounterJumpImp && !jumpPushed.current && rayHitBody.current && rayHitBody.current.bodyType() === 0) {
+      jumpPushed.current = true
       // jumpImpulseToGround.current.copy(characterMassImpulse.current).multiplyScalar(massRatio.current * counterJumpImpFactor)
       jumpImpulseToGround.current.copy(jumpDirection.current).multiplyScalar(-body.mass() * jumpVel * massRatio.current * counterJumpImpFactor)
       rayHitBody.current.applyImpulseAtPoint(jumpImpulseToGround.current, standingPoint.current, true);
@@ -860,6 +863,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       if (jumpPressed && canJumpAgain.current) {
         jumpActive.current = true
         jumpElapsedTime.current = 0
+        jumpPushed.current = false
         canJumpAgain.current = false
       }
       // Once jump key is released, allow jumping again
