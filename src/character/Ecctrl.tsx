@@ -135,6 +135,16 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     if (movement.run !== undefined) movementState.current.run = movement.run;
     if (movement.jump !== undefined) movementState.current.jump = movement.jump;
   }, [])
+  const resetMovement = useCallback(() => {
+    movementState.current.forward = false;
+    movementState.current.backward = false;
+    movementState.current.leftward = false;
+    movementState.current.rightward = false;
+    movementState.current.joystick!.x = 0;
+    movementState.current.joystick!.y = 0;
+    movementState.current.run = false;
+    movementState.current.jump = false;
+  }, [])
   const setLockForward = useCallback((lock: boolean) => isLockForward.current = lock, []);
   const setForwardDir = useCallback((dir: THREE.Vector3) => forwardDirection.current.copy(dir), [])
   useImperativeHandle(ref, () => ({
@@ -177,9 +187,10 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     get lockForward() { return isLockForward.current },
     get turnOnYQuat() { return turnOnYQuat.current },
     setMovement,
+    resetMovement,
     setLockForward,
     setForwardDir,
-  }), []);
+  }), [resetMovement, setForwardDir, setLockForward, setMovement]);
 
   /**
    * Gravity controls preset
@@ -425,7 +436,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       forwardDirection.current.projectOnPlane(referenceUpAxis).normalize();
       rightwardDirection.current.crossVectors(forwardDirection.current, referenceUpAxis).normalize();
     }
-  }, [useCustomForward, referenceUpAxis])
+  }, [useCustomForward, referenceUpAxis, camera])
 
   /**
    * User input function
@@ -754,7 +765,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
    */
   const isOnMovingObjectDetect = useCallback((body: RapierRigidBody) => {
     // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
-    if (followPlatform && rayHitBody.current && isOnGround.current && (rayHitBody.current.bodyType() === 0 || rayHitBody.current.bodyType() === 2)) {
+    if (followPlatform && rayHitBody.current && isOnGround.current && !rayHitBody.current.isFixed()) {
       isOnMovingObject.current = true;
 
       // Find the proper rigid body mass ratio
@@ -1207,6 +1218,7 @@ export interface EcctrlHandle {
   readonly lockForward: boolean
   readonly turnOnYQuat: THREE.Quaternion
   setMovement: (state: MovementInput) => void
+  resetMovement: () => void
   setLockForward: (lock: boolean) => void
   setForwardDir: (dir: THREE.Vector3) => void
 }

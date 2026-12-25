@@ -337,6 +337,22 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, [])
     const unregPropeller = useCallback((id: string) => propellersInfo.current.delete(id), [])
 
+    const resetMovement = useCallback(() => {
+        const input = movementState.current
+        Object.assign(input, releasedButtons)
+        input.joystickL.x = input.joystickL.y = 0
+        input.joystickR.x = input.joystickR.y = 0
+        wheelsInfo.current.forEach((wheel) => {
+            wheel.current.setDriveDemand?.(0)
+            wheel.current.setBrakeDemand?.(0)
+            wheel.current.setSteerDemand?.(0)
+        })
+        propellersInfo.current.forEach((propeller) => {
+            propeller.current.finalThrottle = 0
+            propeller.current.setThrottle?.(0)
+        })
+    }, [])
+
     /**
      * Expose vehicle info and control functions to children via ref and context
      */
@@ -361,9 +377,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         get driveRatio() { return driveRatio.current },
         get engineRPM() { return engineRPM.current },
         setMovement,
+        resetMovement,
         setTarget,
         setGear,
-    }), [setGear, setMovement, setTarget]);
+    }), [resetMovement, setGear, setMovement, setTarget]);
 
     /**
      * 
@@ -964,6 +981,7 @@ export interface EcctrlVehicleHandle {
     readonly driveRatio: number
     readonly engineRPM: number
     setMovement: (state: VehicleInput) => void
+    resetMovement: () => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void
     setGear: (gearIndex: number) => void
 }
