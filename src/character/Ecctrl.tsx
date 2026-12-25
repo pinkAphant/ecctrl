@@ -698,7 +698,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
     if (!rayHitBody.current || rayHitBody.current.bodyType() !== 0 || !isOnGround.current) return
     // Apply opposite force to standing object
-    const impulseMag = Math.max(-floatingImpulse.current.dot(upAxis.current), 0)
+    const impulseMag = Math.max(floatingImpulse.current.dot(upAxis.current), 0)
     const weightMag = body.mass() * referenceGravityMag.current * world.timestep // I = F * dt = m * g * dt
     // Gravity is not applied when onGround, so impulseMag is 0 at stable condition, need to apply a constant weightMag
     characterMassImpulse.current.copy(gravityDir.current).multiplyScalar(Math.max(impulseMag, weightMag) * massRatio.current)
