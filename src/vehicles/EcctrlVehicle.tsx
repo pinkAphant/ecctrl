@@ -272,6 +272,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const wasPositionControl = useRef(false)
     const targetFwd = useRef<THREE.Vector3>(new THREE.Vector3())
     const currentFwd = useRef<THREE.Vector3>(new THREE.Vector3())
+    const targetFwdCross = useRef<THREE.Vector3>(new THREE.Vector3())
     const posError = useRef<THREE.Vector3>(new THREE.Vector3())
     const horizPosError = useRef<THREE.Vector3>(new THREE.Vector3())
     const horizLinVel = useRef<THREE.Vector3>(new THREE.Vector3())
@@ -521,7 +522,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         referenceGravityMag.current = referenceGravity.current.length()
         referenceGravityDir.current.copy(referenceGravity.current).normalize()
         if (referenceGravityDir.current.lengthSq() === 0) referenceGravityDir.current.copy(vehicleYAxis.current).negate()
-        gravityDir.current.copy(slerpRef.current(gravityDir.current, referenceGravityDir.current, 1 - Math.exp(-gravityDirLerpSpeed * world.timestep), vehicleZAxis.current))
+        if (gravityDir.current.lengthSq() < 1e-8) {
+            gravityDir.current.copy(referenceGravityDir.current)
+        } else {
+            gravityDir.current.copy(slerpRef.current(gravityDir.current, referenceGravityDir.current, 1 - Math.exp(-gravityDirLerpSpeed * world.timestep), vehicleZAxis.current))
+        }
         upAxis.current.copy(gravityDir.current).negate()
     }, [enableCustomGravity, gravityDirLerpSpeed, gravityField, applyGravityField])
 
@@ -585,8 +590,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     // Velocity based control logics
     const velocityBasedCarControl = useCallback((input: VehicleInput, wheels: WheelsInfoType) => {
         // Convert user input to drive/brake/steer demand, also clamp them to valid range
-        const driveIn = clamp((input.forward ? 1 : 0) - (input.backward ? 1 : 0), -1, 1);
-        const steerIn = clamp((input.steerLeft ? 1 : 0) - (input.steerRight ? 1 : 0) - (input.joystickL?.x ?? 0), -1, 1);
+        const driveIn = inputAxis(input.forward, input.backward, input.joystickL?.y);
+        const steerIn = inputAxis(input.steerLeft, input.steerRight, -(input.joystickL?.x ?? 0));
         const brakeIn = input.brake ? 1 : 0
 
         // Apply drive/brake/steer demand to wheels
@@ -700,7 +705,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         // Find yaw direction difference: yawError
         targetFwd.current.copy(targetHeading.current).projectOnPlane(upAxis.current).normalize();
         currentFwd.current.copy(vehicleZAxis.current).projectOnPlane(upAxis.current).normalize();
-        const yawError = targetFwd.current.angleTo(currentFwd.current) * Math.sign(currentFwd.current.cross(targetFwd.current).dot(upAxis.current));
+        targetFwdCross.current.crossVectors(currentFwd.current, targetFwd.current);
+        const yawError = targetFwd.current.angleTo(currentFwd.current) * Math.sign(targetFwdCross.current.dot(upAxis.current));
         // Find yaw speed difference: yawRateError, also clamp speed at maxYawRate
         const currentYawRate = vehicleAngVel.current.dot(upAxis.current)
         const targetYawRate = clamp(yawError * droneControlConfig.YAW_POS_P, -droneControlConfig.maxYawRate, droneControlConfig.maxYawRate);
@@ -981,8 +987,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      */
 
     useFrame(() => {
-        // Skip the whole vehicle loop when disabled
-        if (!enable || !vehicleRef.current) return
+        // Skip the whole vehicle loop when disabled or timestep is non-positive
+        if (!enable || !vehicleRef.current || !(world.timestep > 0)) return
 
         const body = vehicleRef.current
         const positionControl = !isWaterVehicle && !isHeliVehicle && !isFlightVehicle && propellersInfo.current.size > 0 && droneControlConfig.controlMode === "POSITION"
@@ -1023,7 +1029,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
          */
         if (wheelsInfo.current.size > 0) {
             if (isFlightVehicle) {
-                const steerIn = inputAxis(movementState.current.steerLeft, movementState.current.steerRight, -(movementState.current.joystickL?.x ?? 0))
+                const steerIn = inputAxis(
+                    Boolean(movementState.current.steerLeft || movementState.current.yawLeft),
+                    Boolean(movementState.current.steerRight || movementState.current.yawRight),
+                    -(movementState.current.joystickL?.x ?? 0),
+                )
                 const brakeIn = movementState.current.brake ? 1 : 0
                 wheelsInfo.current.forEach((wheel) => {
                     if (wheel.current.driveWheel) wheel.current.setDriveDemand?.(0)

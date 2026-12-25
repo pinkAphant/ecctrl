@@ -42,6 +42,7 @@ export function hasCarWakeInput(input: VehicleInput): boolean {
         input.backward ||
         input.steerLeft ||
         input.steerRight ||
-        input.joystickL?.x,
+        Math.abs(input.joystickL?.x ?? 0) > 1e-4 ||
+        Math.abs(input.joystickL?.y ?? 0) > 1e-4,
     );
 }

@@ -31,7 +31,7 @@ export type {
 } from "./vehicles/components/ThrustPropeller";
 
 export type { ReadonlyVehicleInput, VehicleInput } from "./vehicles/types";
-export { resolveThrottleCommand } from "./vehicles/input";
+export { hasCarWakeInput, resolveThrottleCommand } from "./vehicles/input";
 export {
   DEFAULT_WATER_CONFIG,
   submersionGate,

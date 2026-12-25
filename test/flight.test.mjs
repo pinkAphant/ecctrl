@@ -70,7 +70,6 @@ function makePlaneTree(ref) {
           rotation: NOSE_PROP_ROT,
           maxThrust: 5200,
           torqueRatio: 0.015,
-          debug: false,
           showPropellerModel: false,
         }),
       ),
@@ -126,6 +125,38 @@ test("flight mixer: slew throttle holds when centered, plane accelerates down ru
   const glideVel = h.body.linvel();
   assert.ok(Number.isFinite(glideVel.x) && Number.isFinite(glideVel.y) && Number.isFinite(glideVel.z), "engine-off glide stays numerically finite");
   assert.ok(glideVel.z > 10, `aircraft maintains forward glide airspeed (vz=${glideVel.z.toFixed(2)})`);
+
+  await scene.unmount();
+});
+
+test("flight taxi: yawLeft and yawRight steer fixed-wing landing gear and turn the rolling aircraft during ground taxi", async () => {
+  const ref = createRef();
+  const scene = await mount(makePlaneTree(ref));
+  const h = ref.current;
+  await scene.advance(20);
+
+  const noseProp = [...h.propellersInfo.values()][0].current;
+  assert.equal(noseProp.debug, false, "ThrustPropeller defaults to debug = false");
+
+  const getSteerWheel = () => [...h.wheelsInfo.values()].find((w) => w.current.steerWheel).current;
+
+  h.setMovement({ yawLeft: true });
+  await scene.advance(15);
+  assert.ok(getSteerWheel().steerAngle > 0.1, `yawLeft turns nosewheel left (steerAngle=${getSteerWheel().steerAngle})`);
+
+  // Apply low taxi throttle and hold yawRight so nosewheel tire lateral friction turns the aircraft right on the runway
+  h.setMovement({ yawLeft: false, throttleUp: true });
+  await scene.advance(20);
+  h.setMovement({ throttleUp: false, yawRight: true });
+  const startHeading = h.bodyZAxis.clone();
+  const startX = h.body.translation().x;
+  await scene.advance(75);
+  assert.ok(getSteerWheel().steerAngle < -0.1, `yawRight turns nosewheel right (steerAngle=${getSteerWheel().steerAngle})`);
+  assert.ok(h.body.translation().y < 2.0, `aircraft stays on runway during ground taxi (y=${h.body.translation().y.toFixed(2)})`);
+  assert.ok(
+    h.bodyZAxis.angleTo(startHeading) > 0.12 && h.body.translation().x < startX - 0.15,
+    `nosewheel taxi steering turns rolling Rapier aircraft right across runway (dx=${(h.body.translation().x - startX).toFixed(3)}, dYaw=${h.bodyZAxis.angleTo(startHeading).toFixed(3)} rad)`,
+  );
 
   await scene.unmount();
 });

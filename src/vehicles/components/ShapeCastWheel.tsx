@@ -715,10 +715,10 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
                 * (driveInvert ? -1 : 1)
         }
 
-        // Compute target steer angle based on speedRatio, steer demand, max steer angle and steer angle curve (based on current vehicle forward speed)
+        // Compute target steer angle based on speedRatio, steer demand, max steer angle and steer angle curve (based on current vehicle longitudinal speed)
         if (steerWheel && currSteerConfig) {
             const steerMaxWheelAngVel = currSteerConfig?.maxWheelAngVel ?? 0
-            const speedRatio = steerMaxWheelAngVel > 0 ? clamp(vehicleLinVel.current.dot(vehicleZAxis.current) / (steerMaxWheelAngVel * rayShapeR), 0, 1) : 0
+            const speedRatio = steerMaxWheelAngVel > 0 ? clamp(Math.abs(vehicleLinVel.current.dot(vehicleZAxis.current)) / (steerMaxWheelAngVel * rayShapeR), 0, 1) : 0
             steerTarget.current = steerDemand.current * currSteerConfig.maxSteerAngle * evaluateCurveLUT(speedRatio, currSteerConfig.steerAngleCurve) * (steerInvert ? -1 : 1)
         }
 
@@ -963,8 +963,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      */
 
     useFrame(() => {
-        // Early exit if no vehicle context or wheel not enabled
-        if (!vehicleValue || !enable) return
+        // Early exit if no vehicle context, wheel not enabled, or timestep is non-positive
+        if (!vehicleValue || !enable || !(world.timestep > 0)) return
         const vehicleBody = vehicleValue.body.current
         const vehicleGravityMag = vehicleValue.gravityMag.current
 

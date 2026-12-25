@@ -295,6 +295,13 @@ export function stepHeliControl({
             t.torqueImpulse.set(0, 0, 0);
             t.setThrottle?.(0);
         }
+        for (let i = 0; i < _auxRotors.length; i++) {
+            const a = _auxRotors[i]!;
+            a.finalThrottle = 0;
+            a.thrustImpulse.set(0, 0, 0);
+            a.torqueImpulse.set(0, 0, 0);
+            a.setThrottle?.(0);
+        }
         return;
     }
 

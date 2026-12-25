@@ -20,7 +20,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     ThrustPropellerProps
 >(({
     children,
-    debug = true,
+    debug = false,
     enable = true,
     name = "",
 
@@ -146,6 +146,8 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         const info = propellerInfo.current
         info.name = name
         info.enable = enable
+        info.debug = debug
+        info.debuggerScale = debuggerScale
         info.maxThrust = maxThrust
         info.boostMultiplier = boostMultiplier
         info.torqueRatio = torqueRatio
@@ -164,7 +166,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
             info.az = 0
             setThrottle(0)
         }
-    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, setThrottle, torqueRatio])
+    }, [boostMultiplier, debug, debuggerScale, enable, invertThrust, invertTorque, maxThrust, name, setThrottle, torqueRatio])
 
     /**
      * Debug indicators preset
@@ -293,10 +295,14 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         propellerInfo.current.throttle = throttle.current
         propellerInfo.current.name = name
         propellerInfo.current.enable = enable
+        propellerInfo.current.debug = debug
+        propellerInfo.current.debuggerScale = debuggerScale
         propellerInfo.current.maxThrust = maxThrust
         propellerInfo.current.boostMultiplier = boostMultiplier
         propellerInfo.current.torqueRatio = torqueRatio
-    }, [boostMultiplier, enable, invertThrust, invertTorque, maxThrust, name, torqueRatio])
+        propellerInfo.current.invertThrust = invertThrust
+        propellerInfo.current.invertTorque = invertTorque
+    }, [boostMultiplier, debug, debuggerScale, enable, invertThrust, invertTorque, maxThrust, name, torqueRatio])
 
     /**
      * Update propeller model function
@@ -340,8 +346,8 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      */
 
     useFrame(() => {
-        // Early exit if no vehicle context or propeller not enabled
-        if (!vehicleValue || !enable) return
+        // Early exit if no vehicle context, propeller not enabled, or timestep is non-positive
+        if (!vehicleValue || !enable || !(world.timestep > 0)) return
         const vehicleBody = vehicleValue.body.current
 
         // Early exit if no vehicle body

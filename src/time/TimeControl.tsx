@@ -22,15 +22,21 @@ export type TimeControlProps = {
 const readTimeControlValue = (value: TimeControlValue) => typeof value === "number" ? value : value.current
 
 export function TimeControl({ paused = false, timeScale = 1, maxDelta = 1 / 30 }: TimeControlProps) {
-    const { step } = useRapier();
+    const { step, world } = useRapier();
 
     useFrame((_, delta) => {
-        if (paused) return;
+        if (paused) {
+            world.timestep = 0;
+            return;
+        }
 
         const maxStep = Math.max(0, readTimeControlValue(maxDelta));
         const dt = clamp(delta, 0, maxStep);
         const scale = readTimeControlValue(timeScale);
-        if (scale <= 0 || dt <= 0) return;
+        if (scale <= 0 || dt <= 0) {
+            world.timestep = 0;
+            return;
+        }
 
         step(dt * scale);
     });

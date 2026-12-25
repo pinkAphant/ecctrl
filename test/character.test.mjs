@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as THREE from "three";
 import { createRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { Ecctrl } from "../dist/index.js";
-import { EcctrlVehicle, ShapeCastWheel } from "../dist/vehicle.js";
+import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, hasCarWakeInput } from "../dist/vehicle.js";
+import { useCustomGravity } from "../dist/gravity.js";
 import { TimeControl } from "../dist/time.js";
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, useRapier } from "@react-three/rapier";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 
 test("character: resetMovement clears input and stops a moving character on real Rapier", async () => {
@@ -103,7 +105,7 @@ test("vehicle: resetMovement synchronously clears vehicle input and wheel demand
         createElement(
           EcctrlVehicle,
           { ref, position: [0, 1.5, 0] },
-          createElement(CuboidCollider, { args: [1, 0.4, 2] }),
+          createElement(CuboidCollider, { args: [1, 0.4, 2], density: 200 }),
           createElement(ShapeCastWheel, { position: [0.9, 0, 1.5], driveWheel: true, steerWheel: true, brakeWheel: true, showWheelModel: false, debug: false }),
           createElement(ShapeCastWheel, { position: [-0.9, 0, 1.5], driveWheel: true, steerWheel: true, brakeWheel: true, showWheelModel: false, debug: false }),
           createElement(ShapeCastWheel, { position: [0.9, 0, -1.5], driveWheel: true, brakeWheel: true, showWheelModel: false, debug: false }),
@@ -262,5 +264,170 @@ test("character: reactive lockForward prop syncs and wakes sleeping FPS characte
   ref.current.body.sleep();
   await scene.advance(10);
   assert.equal(ref.current.body.isSleeping(), true, "aligned FPS character stays asleep without wake-looping");
+  await scene.unmount();
+});
+
+test("vehicle & step safety: wheeled car analog joystickL.y throttle + wake, reverse steering curve symmetry, priority-0 R3F loop, timestep<=0 guard, and zero-alloc default gravity", async () => {
+  // 1. Pure hasCarWakeInput check
+  assert.equal(hasCarWakeInput({}), false);
+  assert.equal(hasCarWakeInput({ brake: true }), false);
+  assert.equal(hasCarWakeInput({ joystickL: { x: 0, y: 1e-6 } }), false, "ignores sub-1e-4 float noise");
+  assert.equal(hasCarWakeInput({ joystickL: { x: 0, y: 0.25 } }), true, "analog throttle wakes sleeping car");
+  assert.equal(hasCarWakeInput({ joystickL: { x: -0.2, y: 0 } }), true, "analog steer wakes sleeping car");
+
+  // 2. Zero-allocation default useCustomGravity vector reuse
+  const pos = new THREE.Vector3(1, 2, 3);
+  const g1 = useCustomGravity.getState().gravityField(pos);
+  g1.set(99, 99, 99);
+  const g2 = useCustomGravity.getState().gravityField(pos);
+  assert.equal(g1, g2, "default gravityField reuses module vector with zero heap allocation");
+  assert.equal(g2.y, -9.81, "default gravityField resets (0, -9.81, 0) safely even after caller mutation");
+
+  // 3. Priority-0 R3F loop + analog wheeled car throttle + reverse steer curve + paused TimeControl world.timestep=0 guard
+  const carRef = createRef();
+  const charRef = createRef();
+  const droneRef = createRef();
+  let r3fPriority = -1;
+  let rapierWorld = null;
+  function Probe() {
+    r3fPriority = useThree((s) => s.internal.priority);
+    rapierWorld = useRapier().world;
+    return null;
+  }
+
+  function makeScene(paused = false) {
+    const wheel = (extra, position) =>
+      createElement(ShapeCastWheel, {
+        rayShapeR: 0.5,
+        rayShapeH: 0.15,
+        rayLength: 0.5,
+        springK: 25000,
+        dampingC: 3200,
+        driveWheel: true,
+        brakeWheel: true,
+        showWheelModel: false,
+        debug: false,
+        ...extra,
+        position,
+      });
+    return physics(
+      [
+        createElement(Probe),
+        createElement(
+          RigidBody,
+          { type: "fixed", colliders: false, position: [0, -0.5, 0] },
+          createElement(CuboidCollider, { args: [100, 0.5, 100] }),
+        ),
+        createElement(Ecctrl, { ref: charRef, position: [-5, 1.5, 0] }),
+        createElement(
+          EcctrlVehicle,
+          {
+            ref: carRef,
+            position: [0, 1.2, 0],
+            carConfig: {
+              engineHorsepower: 120,
+              steerRate: Math.PI * 10,
+              maxSteerAngle: Math.PI / 6,
+              steerAngleCurveData: {
+                points: [
+                  { x: 0, y: 1, r_out: 0 },
+                  { x: 1, y: 0.25, r_in: 0 },
+                ],
+                samples: 50,
+              },
+            },
+          },
+          createElement(CuboidCollider, { args: [1, 0.4, 2], density: 200 }),
+          wheel({ steerWheel: true }, [0.9, 0, 1.5]),
+          wheel({ steerWheel: true }, [-0.9, 0, 1.5]),
+          wheel({}, [0.9, 0, -1.5]),
+          wheel({}, [-0.9, 0, -1.5]),
+        ),
+        createElement(
+          EcctrlVehicle,
+          { ref: droneRef, position: [5, 2, 0] },
+          createElement(CuboidCollider, { args: [0.4, 0.15, 0.4] }),
+          createElement(ThrustPropeller, { maxThrust: 50, showPropellerModel: false }),
+        ),
+        createElement(TimeControl, { paused, timeScale: 1 }),
+      ],
+      { gravity: [0, -9.81, 0] },
+    );
+  }
+
+  const scene = await mount(makeScene(false));
+  await scene.advance(45);
+  assert.equal(r3fPriority, 0, "all ecctrl useFrame callbacks stay at default priority 0");
+
+  // Proportional Rapier wheeled car throttle: joystickL.y = 0.35 vs 1.0 over 35 frames from identical dead-stop wheels
+  const car = carRef.current;
+  async function measureThrottleRun(stickY) {
+    car.setMovement({ brake: true, joystickL: { x: 0, y: 0 } });
+    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    await scene.advance(30);
+    car.resetMovement();
+    car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    car.body.wakeUp();
+    car.setMovement({ joystickL: { x: 0, y: stickY } });
+    await scene.advance(3);
+    const launchTorque = [...car.wheelsInfo.values()][0].current.driveTorque;
+    await scene.advance(55);
+    return { vz: car.body.linvel().z, launchTorque };
+  }
+  const partialRun = await measureThrottleRun(0.35);
+  const fullRun = await measureThrottleRun(1.0);
+  assert.ok(partialRun.vz > 0.25, `partial joystickL.y=0.35 accelerates wheeled car (vz=${partialRun.vz.toFixed(3)})`);
+  assert.ok(
+    Math.abs(partialRun.launchTorque / fullRun.launchTorque - 0.35) < 0.03 && fullRun.vz > partialRun.vz * 1.4,
+    `full joystickL.y=1.0 produces ~2.85x launch torque and higher Rapier speed than 0.35 (torque ${partialRun.launchTorque.toFixed(1)} -> ${fullRun.launchTorque.toFixed(1)}, vz ${partialRun.vz.toFixed(2)} -> ${fullRun.vz.toFixed(2)})`,
+  );
+
+  // Reverse speed evaluates speed-sensitive steerAngleCurve symmetrically via Math.abs(v_z)
+  const frontWheel = [...car.wheelsInfo.values()].find((w) => w.current.steerWheel);
+  car.resetMovement();
+  car.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  car.body.setLinvel({ x: 0, y: 0, z: 12 }, true);
+  car.setMovement({ steerLeft: true });
+  await scene.advance(10);
+  const fwdSteer = frontWheel.current.steerAngle;
+
+  car.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  car.body.setLinvel({ x: 0, y: 0, z: -12 }, true);
+  await scene.advance(10);
+  const revSteer = frontWheel.current.steerAngle;
+  assert.ok(
+    fwdSteer < Math.PI / 6 - 0.05 && Math.abs(fwdSteer - revSteer) < 0.03,
+    `reverse speed evaluates speed-sensitive steer curve symmetrically (fwd=${fwdSteer.toFixed(3)}, rev=${revSteer.toFixed(3)})`,
+  );
+
+  // Sleeping car wakes on analog joystickL.y alone
+  car.resetMovement();
+  car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  await scene.advance(10);
+  car.body.sleep();
+  assert.equal(car.body.isSleeping(), true);
+  car.setMovement({ joystickL: { x: 0, y: 0.3 } });
+  await scene.advance(1);
+  assert.equal(car.body.isSleeping(), false, "analog joystickL.y wakes sleeping car");
+
+  // Paused TimeControl zeroes world.timestep and controllers guard !(world.timestep > 0) cleanly
+  await scene.update(makeScene(true));
+  await scene.advance(3);
+  assert.equal(rapierWorld.timestep, 0, "paused TimeControl zeroes world.timestep");
+  const carVel = car.body.linvel();
+  const charVel = charRef.current.body.linvel();
+  const droneVel = droneRef.current.body.linvel();
+  assert.ok(Number.isFinite(carVel.x) && Number.isFinite(carVel.y) && Number.isFinite(carVel.z), "car velocity finite at timestep=0");
+  assert.ok(Number.isFinite(charVel.x) && Number.isFinite(charVel.y) && Number.isFinite(charVel.z), "character velocity finite at timestep=0");
+  assert.ok(Number.isFinite(droneVel.x) && Number.isFinite(droneVel.y) && Number.isFinite(droneVel.z), "drone velocity finite at timestep=0");
+  for (const w of car.wheelsInfo.values()) {
+    assert.ok(Number.isFinite(w.current.driveTorque) && Number.isFinite(w.current.floatImp.y), "wheel impulses finite at timestep=0");
+  }
+
   await scene.unmount();
 });
