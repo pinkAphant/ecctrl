@@ -1,10 +1,12 @@
-# Ecctrl
+# @pinkaphant/ecctrl
 
-[![npm version](https://img.shields.io/npm/v/ecctrl.svg)](https://www.npmjs.com/package/ecctrl)
+[![npm version](https://img.shields.io/npm/v/@pinkaphant/ecctrl.svg)](https://www.npmjs.com/package/@pinkaphant/ecctrl)
 [![license](https://img.shields.io/npm/l/ecctrl.svg)](./LICENSE)
 [![three](https://img.shields.io/badge/three.js-0.184+-111111)](https://threejs.org/)
 [![r3f](https://img.shields.io/badge/react--three--fiber-9.4+-111111)](https://github.com/pmndrs/react-three-fiber)
 [![rapier](https://img.shields.io/badge/react--three--rapier-2.2+-111111)](https://github.com/pmndrs/react-three-rapier)
+
+The [fork API reference](./docs/api-reference.md) ships with this package. It covers partial input, synchronous resets, the controller modes and live wheel refs.
 
 Physics-driven character, vehicle, drone, and custom-gravity controllers for React Three Fiber and Rapier.
 
@@ -18,7 +20,7 @@ Ecctrl is a modular controller toolkit for custom-gravity worlds, ShapeCast char
 
 This is the best way to test the character controller, custom gravity, cars, drones, touch controls, time control, and tuning tools before adding Ecctrl to your project.
 
-- Full docs: [API and configuration guide](https://github.com/pmndrs/ecctrl/blob/main/docs/api-reference.md)
+- Full docs: [API and configuration guide](./docs/api-reference.md)
 - Changelog: [Release history and upcoming changes](./CHANGELOG.md)
 - Discord: [Ecctrl discussion channel](https://discord.gg/xyUkPmaV6)
 - Related project: [BVHEcctrl](https://github.com/pmndrs/BVHEcctrl), [BVHEcctrl demo](https://bvhecctrl.vercel.app/)
@@ -53,7 +55,7 @@ This is the best way to test the character controller, custom gravity, cars, dro
 ## Install
 
 ```bash
-npm install ecctrl
+npm install @pinkaphant/ecctrl
 ```
 
 Peer dependencies:
@@ -75,9 +77,11 @@ npm install @react-three/drei leva
 This is the smallest useful ShapeCast character setup:
 
 ```tsx
-import { KeyboardControls } from "@react-three/drei";
+import { useRef } from "react";
+import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
-import { Ecctrl } from "ecctrl";
+import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
 
 const keyboardMap = [
   { name: "forward", keys: ["ArrowUp", "KeyW"] },
@@ -88,23 +92,39 @@ const keyboardMap = [
   { name: "run", keys: ["Shift"] },
 ];
 
+function Character() {
+  const ecctrl = useRef<EcctrlHandle>(null);
+  const [, getKeys] = useKeyboardControls();
+
+  useFrame(() => {
+    const { forward, backward, leftward, rightward, jump, run } = getKeys();
+    ecctrl.current?.setMovement({ forward, backward, leftward, rightward, jump, run });
+  });
+
+  return (
+    <Ecctrl ref={ecctrl}>
+      <CharacterModel />
+    </Ecctrl>
+  );
+}
+
 export function CharacterScene() {
   return (
-    <Physics>
+    <Physics timeStep="vary">
       <KeyboardControls map={keyboardMap}>
-        <Ecctrl>
-          <CharacterModel />
-        </Ecctrl>
+        <Character />
       </KeyboardControls>
     </Physics>
   );
 }
 ```
 
+The controllers apply impulses once per rendered frame, so physics must step once per frame: set `timeStep="vary"` on `<Physics>`.
+
 For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl apply gravity per body:
 
 ```tsx
-<Physics gravity={[0, 0, 0]}>
+<Physics timeStep="vary" gravity={[0, 0, 0]}>
   <Ecctrl enableCustomGravity>
     <CharacterModel />
   </Ecctrl>
@@ -115,7 +135,7 @@ For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl appl
 
 The README gives the main concepts and common setup paths. Full prop tables, config defaults, handle output, input shapes, and tuning notes are available in the detailed docs:
 
-- [API and configuration guide](https://github.com/pmndrs/ecctrl/blob/main/docs/api-reference.md)
+- [API and configuration guide](./docs/api-reference.md)
 
 ## Why Ecctrl
 
@@ -141,18 +161,18 @@ The character floats with spring and damping, pushes back on the object below, f
 Ecctrl is split into subpath exports so you can import only the parts you need.
 
 ```ts
-import { Ecctrl } from "ecctrl";
-import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "ecctrl/vehicle";
-import { Joystick, VirtualButton } from "ecctrl/input";
-import { useCustomGravity } from "ecctrl/gravity";
-import { EcctrlCameraControls } from "ecctrl/camera";
-import { TimeControl } from "ecctrl/time";
-import { EcctrlAnimationStateController } from "ecctrl/animation";
-import { bakeCurveLUT, evaluateCurveLUT } from "ecctrl/curves";
-import { CurveEditorPlugin } from "ecctrl/leva";
+import { Ecctrl } from "@pinkaphant/ecctrl";
+import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "@pinkaphant/ecctrl/vehicle";
+import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
+import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
+import { EcctrlCameraControls } from "@pinkaphant/ecctrl/camera";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
+import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl/animation";
+import { bakeCurveLUT, evaluateCurveLUT } from "@pinkaphant/ecctrl/curves";
+import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 ```
 
-For prototypes or examples, you can also import everything from `ecctrl/all`.
+For prototypes or examples, you can also import everything from `@pinkaphant/ecctrl/all`.
 
 ## Custom Gravity
 
@@ -168,8 +188,8 @@ When Ecctrl applies custom gravity, set Rapier's global gravity to `[0, 0, 0]` s
 import { useEffect } from "react";
 import * as THREE from "three";
 import { Physics } from "@react-three/rapier";
-import { Ecctrl } from "ecctrl";
-import { useCustomGravity } from "ecctrl/gravity";
+import { Ecctrl } from "@pinkaphant/ecctrl";
+import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 
 const center = new THREE.Vector3(0, 20, 0);
 const gravity = new THREE.Vector3();
@@ -186,7 +206,7 @@ function GravitySetup() {
 
 export function Scene() {
   return (
-    <Physics gravity={[0, 0, 0]}>
+    <Physics timeStep="vary" gravity={[0, 0, 0]}>
       <GravitySetup />
       <Ecctrl enableCustomGravity>
         <CharacterModel />
@@ -202,7 +222,7 @@ For custom rigid bodies outside Ecctrl, call `applyGravityField` each frame:
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
-import { useCustomGravity } from "ecctrl/gravity";
+import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 
 function CustomGravityRigidBody() {
   const body = useRef<RapierRigidBody>(null);
@@ -242,9 +262,9 @@ useFrame(({ clock }) => {
 import { useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Ecctrl, type EcctrlHandle } from "ecctrl";
-import { EcctrlCameraControls } from "ecctrl/camera";
-import type { EcctrlCameraControlsHandle } from "ecctrl/camera";
+import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
+import { EcctrlCameraControls } from "@pinkaphant/ecctrl/camera";
+import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 
 function SceneCamera() {
   const ecctrl = useRef<EcctrlHandle>(null);
@@ -324,7 +344,7 @@ These behaviors are enabled by default. You can disable them when a scene needs 
 ```tsx
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Ecctrl, type EcctrlHandle } from "ecctrl";
+import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
 
 const ecctrl = useRef<EcctrlHandle>(null);
 
@@ -341,7 +361,7 @@ useFrame(() => {
 </Ecctrl>
 ```
 
-`EcctrlHandle` exposes more runtime values than the three shown here, including position, velocity, gravity direction, input state, and body axes. See the [detailed docs](https://github.com/pmndrs/ecctrl/blob/main/docs/api-reference.md) for the full handle shape.
+`EcctrlHandle` exposes more runtime values than the three shown here, including position, velocity, gravity direction, input state, and body axes. See the [detailed docs](./docs/api-reference.md) for the full handle shape.
 
 ## Animation State
 
@@ -353,12 +373,14 @@ Default states:
 "IDLE" | "WALK" | "RUN" | "JUMP_START" | "JUMP_IDLE" | "JUMP_FALL" | "JUMP_LAND"
 ```
 
+The state type is open: a custom `resolver` or `setAnimationState` call can return any state string of your own.
+
 Basic setup:
 
 ```tsx
 import { useEffect, useRef } from "react";
-import { Ecctrl, type EcctrlHandle } from "ecctrl";
-import { EcctrlAnimationStateController, useEcctrlAnimationStore } from "ecctrl/animation";
+import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
+import { EcctrlAnimationStateController, useEcctrlAnimationStore } from "@pinkaphant/ecctrl/animation";
 import { useAnimations, useGLTF } from "@react-three/drei";
 
 const ANIMATION_MAP = {
@@ -378,7 +400,7 @@ function AnimatedCharacterModel() {
   const animationState = useEcctrlAnimationStore((state) => state.animationState);
 
   useEffect(() => {
-    const action = actions[ANIMATION_MAP[animationState]];
+    const action = actions[ANIMATION_MAP[animationState as keyof typeof ANIMATION_MAP]];
     if (!action) return;
 
     action.reset().fadeIn(0.15).play();
@@ -413,7 +435,7 @@ import {
   EcctrlAnimationStateController,
   resolveEcctrlAnimationState,
   type EcctrlAnimationStateResolver,
-} from "ecctrl/animation";
+} from "@pinkaphant/ecctrl/animation";
 
 const resolver: EcctrlAnimationStateResolver = (ctx) => {
   if (ctx.handle.moveSpeed > 8) return "RUN";
@@ -430,7 +452,7 @@ For fully custom animation graphs, skip the store and read `EcctrlHandle` direct
 Ecctrl includes a vehicle controller that can be built from wheels, propellers, or both.
 
 ```tsx
-import { EcctrlVehicle, ShapeCastWheel } from "ecctrl/vehicle";
+import { EcctrlVehicle, ShapeCastWheel } from "@pinkaphant/ecctrl/vehicle";
 import { CuboidCollider } from "@react-three/rapier";
 
 <EcctrlVehicle>
@@ -447,16 +469,16 @@ import { CuboidCollider } from "@react-three/rapier";
 Driving input can come from keyboard controls, touch controls, AI, or your own code:
 
 ```tsx
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { EcctrlVehicle, type EcctrlVehicleHandle, type VehicleInput } from "ecctrl/vehicle";
+import { EcctrlVehicle, type EcctrlVehicleHandle, type VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
-function VehicleInputExample({ input }: { input: VehicleInput }) {
+function VehicleInputExample({ input }: { input: RefObject<VehicleInput> }) {
   const vehicle = useRef<EcctrlVehicleHandle>(null);
 
   useFrame(() => {
-    vehicle.current?.setMovement(input);
-  });
+    vehicle.current?.setMovement(input.current);
+  }, -2);
 
   return (
     <EcctrlVehicle ref={vehicle}>
@@ -466,11 +488,39 @@ function VehicleInputExample({ input }: { input: VehicleInput }) {
 }
 ```
 
+### Beta.24 vehicle input
+
+Beta.24 removes the beta.23 `VehicleInput.throttle` override. Use `joystickL.y` for analog propulsion. A centered axis is zero. For a gamepad, map signed trigger difference `(rt - lt)` to that axis. Each button pair contributes +1, 0 or −1. The controller adds the stick value and limits the combined axis to [−1, 1].
+
+| Controller | Positive / negative buttons | Left stick Y |
+| --- | --- | --- |
+| Water | `forward` / `backward` or `throttleUp` / `throttleDown` | Signed thrust demand |
+| Helicopter | `throttleUp` / `throttleDown` | Climb / descent demand |
+| Velocity drone | `throttleUp` / `throttleDown` | Vertical velocity demand |
+| Fixed wing | `throttleUp` / `throttleDown` or `forward` / `backward` | Rate of change of engine throttle |
+
+The fixed-wing controller stores engine throttle in `flightState.throttle`. Centering the axis holds the setting. Use negative input to reduce it. Wheels use `forward` and `backward` for drive and left stick X for steering, as in upstream ecctrl.
+
+```ts
+// Example water controls. Reuse the same stick object in the input loop.
+const stick = { x: 0, y: 0 };
+const controls = { forward: false, backward: false, joystickL: stick };
+function drive(boat: EcctrlVehicleHandle, w: boolean, s: boolean, x: number, y: number) {
+  controls.forward = w;
+  controls.backward = s;
+  stick.x = x;
+  stick.y = y;
+  boat.setMovement(controls);
+}
+```
+
+`setMovement` merges fields. Send `false` for released keys and zero for centered axes. On exit call `resetMovement()` and stop sending commands. This clears held input and fixed-wing engine throttle while preserving momentum. Holding `brake` alone on an already sleeping car or idle boat leaves it asleep.
+
 ## ShapeCast Wheels
 
 `ShapeCastWheel` is designed for physics-driven vehicle control.
 
-The wheel receives drive torque, updates wheel angular velocity, evaluates slip through baked curves, then applies longitudinal and lateral grip impulses to the vehicle body.
+The wheel computes suspension and tire forces from contact, slip and the configured curves. The vehicle applies the resulting impulses to its body. See [reading wheel state](./docs/api-reference.md#reading-wheel-state) for live telemetry.
 
 ![ShapeCast wheel demo](https://raw.githubusercontent.com/pmndrs/ecctrl/main/docs/images/shapecast-wheels.gif)
 
@@ -549,7 +599,7 @@ Longitudinal and lateral tire behavior use separate LUT curves, so acceleration/
 ![Propeller drone demo](https://raw.githubusercontent.com/pmndrs/ecctrl/main/docs/images/propeller-drone.gif)
 
 ```tsx
-import { EcctrlVehicle, ThrustPropeller } from "ecctrl/vehicle";
+import { EcctrlVehicle, ThrustPropeller } from "@pinkaphant/ecctrl/vehicle";
 import { CuboidCollider } from "@react-three/rapier";
 
 <EcctrlVehicle
@@ -595,7 +645,7 @@ Bake a curve once, then sample the LUT with a normalized input value at runtime:
 ```tsx
 import { useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-import { bakeCurveLUT, evaluateCurveLUT } from "ecctrl/curves";
+import { bakeCurveLUT, evaluateCurveLUT } from "@pinkaphant/ecctrl/curves";
 
 const gripCurve = useMemo(
   () => bakeCurveLUT([
@@ -619,7 +669,7 @@ Curve data supports position, incoming/outgoing tangent ratios, and tangent weig
 
 ```tsx
 import { useControls } from "leva";
-import { CurveEditorPlugin } from "ecctrl/leva";
+import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 
 const { engineTorqueCurveData } = useControls("Car Control", {
   engineTorqueCurveData: CurveEditorPlugin({
@@ -640,15 +690,15 @@ You can drag points, drag tangents, or type exact values. If `leva` is not insta
 
 `TimeControl` manually steps Rapier. This is useful for pause, slow motion, bullet time, and deterministic example controls.
 
-Set `<Physics paused>` and let `TimeControl` step the world:
+Set `<Physics paused timeStep="vary">` and let `TimeControl` step the world:
 
 ```tsx
 import { Physics } from "@react-three/rapier";
-import { TimeControl } from "ecctrl/time";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
 
 const timeScale = useRef(1);
 
-<Physics paused gravity={[0, 0, 0]}>
+<Physics paused timeStep="vary" gravity={[0, 0, 0]}>
   <TimeControl timeScale={timeScale} maxDelta={1 / 30} />
 </Physics>
 ```
@@ -660,7 +710,7 @@ const timeScale = useRef(1);
 Ecctrl uses DOM-based touch controls. You can use the built-in joystick and virtual buttons, connect to the exported stores, or build your own UI.
 
 ```tsx
-import { Joystick, VirtualButton } from "ecctrl/input";
+import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
 
 <>
   <Joystick />
@@ -672,7 +722,7 @@ import { Joystick, VirtualButton } from "ecctrl/input";
 The built-in UI is just a DOM overlay. You can replace it completely and drive the same input stores yourself:
 
 ```tsx
-import { useButtonStore, useJoystickStore } from "ecctrl/input";
+import { useButtonStore, useJoystickStore } from "@pinkaphant/ecctrl/input";
 
 useJoystickStore.getState().setJoystick(x, y);
 useButtonStore.getState().setButtonActive("jump", true);
