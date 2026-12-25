@@ -41,3 +41,11 @@ export {
   waterYawError,
 } from "./vehicles/waterControl";
 export type { WaterConfigType, WaterState } from "./vehicles/waterControl";
+export {
+  DEFAULT_HELI_CONFIG,
+  classifyHeliRotor,
+  createHeliState,
+  hasHeliInput,
+  stepHeliControl,
+} from "./vehicles/heliControl";
+export type { HeliConfigType, HeliRotorRole, HeliState, StepHeliParams } from "./vehicles/heliControl";
