@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import React, { useRef, useCallback, useEffect } from "react"
+import React, { useRef, useCallback, useEffect, useLayoutEffect } from "react"
 import { useJoystickStore } from "./stores/useJoystickStore";
 
 // Default styles for the joystick wrapper (interactive area)
@@ -21,10 +21,7 @@ const defaultJoystickWrapperStyle: React.CSSProperties = {
     zIndex: '10',
     height: '200px',
     width: '200px',
-    // left: '0',
-    // bottom: '0',
     borderRadius: "50%",
-    // background: "rgba(0, 0, 0, 0.1)",
 }
 // Default styles for the joystick base and knob
 const defaultJoystickBaseStyle: React.CSSProperties = {
@@ -49,11 +46,9 @@ const defaultJoystickKnobStyle: React.CSSProperties = {
     top: "50%",
     left: "50%",
     transform: "translate(-50%, -50%)",
-    // transition: "transform 0.1s ease",
     transition: "transform 0.2s cubic-bezier(0.25, 1.5, 0.5, 1)",
     willChange: "transform",
     pointerEvents: "none",
-    // backgroundImage: 'url("./images/Demo1.png")',
 }
 
 const Joystick = ({
@@ -67,6 +62,7 @@ const Joystick = ({
     sprintLockRatio,
     onSprintLockChange,
     onMove,
+    style: inlineStyleProp,
     props: _innerProps,
     ...rest
 }: JoystickProps) => {
@@ -75,6 +71,8 @@ const Joystick = ({
     const knobRef = useRef<HTMLDivElement>(null);
     const activePointerIdRef = useRef<number | null>(null);
     const centerRef = useRef<{ x: number; y: number } | null>(null);
+    const knobOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+    const floatingBasePosRef = useRef<{ left: string; top: string } | null>(null);
     const releaseTransitionRef = useRef("");
     const sprintLockedRef = useRef(false);
 
@@ -85,6 +83,7 @@ const Joystick = ({
     // Styles for the joystick wrapper
     const joystickWrapperStyle: React.CSSProperties = {
         ...defaultJoystickWrapperStyle,
+        ...inlineStyleProp,
         ...wrapperStyleProp,
     }
     // Style for the joystick base
@@ -115,7 +114,11 @@ const Joystick = ({
         let dx = axis === "y" ? 0 : x - centerRef.current.x;
         let dy = axis === "x" ? 0 : y - centerRef.current.y;
         const rawDistance = Math.hypot(dx, dy);
-        const locked = sprintLockRatio !== undefined && rawDistance >= joystickMaxRadius * sprintLockRatio && dy < 0;
+        const holdRatio = sprintLockRatio !== undefined ? Math.min(sprintLockRatio, 0.65) : undefined;
+        const locked =
+            sprintLockRatio !== undefined &&
+            dy < 0 &&
+            rawDistance >= joystickMaxRadius * (sprintLockedRef.current ? holdRatio! : sprintLockRatio);
         updateSprintLock(locked);
 
         // If the distance exceeds the maximum radius, scale down the movement
@@ -125,6 +128,9 @@ const Joystick = ({
         }
 
         // Update the knob position
+        knobOffsetRef.current.dx = dx;
+        knobOffsetRef.current.dy = dy;
+        knobRef.current.style.transition = "none";
         knobRef.current.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
         // Update the joystick state in the store
         const nx = dx / joystickMaxRadius;
@@ -132,6 +138,20 @@ const Joystick = ({
         setJoystick(nx, ny, id);
         onMove?.(nx, ny, locked);
     }, [setJoystick, id, joystickMaxRadius, axis, sprintLockRatio, updateSprintLock, onMove]);
+
+    // Preserve active knob drag transform/transition and floating base coordinates across parent re-renders while held
+    useLayoutEffect(() => {
+        if (activePointerIdRef.current === null) return;
+        if (knobRef.current) {
+            const { dx, dy } = knobOffsetRef.current;
+            knobRef.current.style.transition = "none";
+            knobRef.current.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        }
+        if (floating && baseRef.current && floatingBasePosRef.current) {
+            baseRef.current.style.left = floatingBasePosRef.current.left;
+            baseRef.current.style.top = floatingBasePosRef.current.top;
+        }
+    });
 
     /**
      * Function to reset the joystick state
@@ -141,6 +161,9 @@ const Joystick = ({
 
         activePointerIdRef.current = null;
         centerRef.current = null;
+        knobOffsetRef.current.dx = 0;
+        knobOffsetRef.current.dy = 0;
+        floatingBasePosRef.current = null;
         if (knobRef.current) {
             knobRef.current.style.transition = releaseTransitionRef.current;
             knobRef.current.style.transform = 'translate(-50%, -50%)';
@@ -180,8 +203,11 @@ const Joystick = ({
 
                 if (floating) {
                     const wrapperRect = e.currentTarget.getBoundingClientRect();
-                    base.style.left = `${e.clientX - wrapperRect.left}px`;
-                    base.style.top = `${e.clientY - wrapperRect.top}px`;
+                    const left = `${e.clientX - wrapperRect.left}px`;
+                    const top = `${e.clientY - wrapperRect.top}px`;
+                    floatingBasePosRef.current = { left, top };
+                    base.style.left = left;
+                    base.style.top = top;
                     centerRef.current = { x: e.clientX, y: e.clientY };
                 } else {
                     const rect = base.getBoundingClientRect();
@@ -192,7 +218,10 @@ const Joystick = ({
                 }
 
                 activePointerIdRef.current = e.pointerId;
-                releaseTransitionRef.current = knob.style.transition;
+                releaseTransitionRef.current =
+                    joystickKnobStyle.transition !== undefined
+                        ? String(joystickKnobStyle.transition)
+                        : knob.style.transition;
                 knob.style.transition = "none";
                 e.currentTarget.setPointerCapture(e.pointerId);
                 moveFunction(e.clientX, e.clientY)

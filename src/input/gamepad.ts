@@ -6,7 +6,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-export type InputModality = "kbm" | "xbox" | "touch"
+export type InputModality = "kbm" | "gamepad" | "xbox" | "touch"
+
+export type GamepadFamily = "standard" | "symbols" | "east-confirm"
+export type GamepadControllerFamily = GamepadFamily
 
 export type XboxButtonId =
   | "A"
@@ -30,14 +33,29 @@ export type XboxButtonId =
 export type XboxAxisToken = "LStick" | "RStick"
 export type XboxInputToken = XboxButtonId | XboxAxisToken
 
+export type GamepadButtonId = XboxButtonId
+export type GamepadAxisToken = XboxAxisToken
+export type GamepadInputToken = XboxInputToken
+
 export interface XboxButtonGlyphMeta {
   readonly id: XboxButtonId
   readonly index: number
   readonly label: string
   readonly shortLabel: string
   readonly kind: "abxy" | "bumper" | "trigger" | "stick" | "dpad" | "system"
-  /** Verified physical Xbox Wireless Controller hardware color. */
+  /** Verified physical controller hardware color. */
   readonly color: string
+}
+
+export interface GamepadButtonGlyphMeta {
+  readonly id: GamepadInputToken
+  readonly family: GamepadFamily
+  readonly index: number
+  readonly label: string
+  readonly shortLabel: string
+  readonly kind: "abxy" | "bumper" | "trigger" | "stick" | "dpad" | "system"
+  readonly color: string
+  readonly borderColor: string
 }
 
 export const INDEX_TO_XBOX_BUTTON: readonly XboxButtonId[] = [
@@ -97,8 +115,12 @@ export const XBOX_BUTTON_META: Readonly<Record<XboxButtonId, XboxButtonGlyphMeta
   DPadDown: { id: "DPadDown", index: 13, label: "D-Pad Down", shortLabel: "D-Dn", kind: "dpad", color: "#272a30" },
   DPadLeft: { id: "DPadLeft", index: 14, label: "D-Pad Left", shortLabel: "D-Lt", kind: "dpad", color: "#272a30" },
   DPadRight: { id: "DPadRight", index: 15, label: "D-Pad Right", shortLabel: "D-Rt", kind: "dpad", color: "#272a30" },
-  Guide: { id: "Guide", index: 16, label: "Xbox", shortLabel: "Xbox", kind: "system", color: "#107C10" },
+  Guide: { id: "Guide", index: 16, label: "Home", shortLabel: "Home", kind: "system", color: "#272a30" },
 }
+
+export const INDEX_TO_GAMEPAD_BUTTON = INDEX_TO_XBOX_BUTTON
+export const GAMEPAD_BUTTON_INDEX = XBOX_BUTTON_INDEX
+export const GAMEPAD_BUTTON_META = XBOX_BUTTON_META
 
 /**
  * Scaled radial deadzone with power response curve.
@@ -223,7 +245,7 @@ export function createGamepadSnapshot(): StandardGamepadSnapshot {
 }
 
 /**
- * Zero-allocation per-frame W3C Standard Gamepad (Xbox Bluetooth / USB) reader.
+ * Zero-allocation per-frame W3C Standard Gamepad reader.
  * Negates W3C vertical stick axes (`axes[1]` and `axes[3]`) so `+Y` points forward/up, matching `Joystick`.
  */
 export function pollStandardGamepad(
@@ -339,4 +361,174 @@ export function firstPressedXboxButton(snapshot: Readonly<StandardGamepadSnapsho
     if ((mask & (1 << i)) !== 0) return INDEX_TO_XBOX_BUTTON[i]!
   }
   return null
+}
+
+export const isGamepadButtonDown = isXboxButtonDown
+export const isGamepadButtonPressed = isXboxButtonPressed
+export const isGamepadButtonReleased = isXboxButtonReleased
+export const firstPressedGamepadButton = firstPressedXboxButton
+
+/**
+ * Classifies a W3C `Gamepad.id` string into a brand-neutral controller family:
+ * - `"standard"`: ABXY positional face layout (south = A, east = B, west = X, north = Y)
+ * - `"symbols"`: Geometric symbol face layout (`✕`, `◯`, `▢`, `△`)
+ * - `"east-confirm"`: Positional east-confirm layout (south = B, east = A, west = Y, north = X)
+ */
+export function detectGamepadFamily(gamepadId = ""): GamepadFamily {
+  const id = (gamepadId ?? "").toLowerCase()
+  if (!id || id.includes("045e") || id.includes("xbox") || id.includes("xinput")) {
+    return "standard"
+  }
+  if (
+    id.includes("054c") ||
+    id.includes("dualsense") ||
+    id.includes("dualshock") ||
+    id.includes("playstation") ||
+    /\bps[345]\b/.test(id)
+  ) {
+    return "symbols"
+  }
+  if (
+    id.includes("057e") ||
+    id.includes("pro controller") ||
+    id.includes("joy-con") ||
+    id.includes("joycon") ||
+    id.includes("nintendo") ||
+    /\bswitch\b/.test(id)
+  ) {
+    return "east-confirm"
+  }
+  return "standard"
+}
+
+function buildFamilyMetaTable(
+  family: GamepadFamily,
+  overrides: Partial<Record<GamepadInputToken, Partial<Omit<GamepadButtonGlyphMeta, "id" | "family">>>>,
+): Readonly<Record<GamepadInputToken, GamepadButtonGlyphMeta>> {
+  const baseTokens: readonly GamepadInputToken[] = [...INDEX_TO_XBOX_BUTTON, "LStick", "RStick"]
+  const record = {} as Record<GamepadInputToken, GamepadButtonGlyphMeta>
+  for (let i = 0; i < baseTokens.length; i++) {
+    const token = baseTokens[i]!
+    const std =
+      token === "LStick"
+        ? { index: -1, label: "Left Stick", shortLabel: "L-Stick", kind: "stick" as const, color: "#272a30" }
+        : token === "RStick"
+          ? { index: -1, label: "Right Stick", shortLabel: "R-Stick", kind: "stick" as const, color: "#272a30" }
+          : token === "Guide"
+            ? { index: 16, label: "Home", shortLabel: "Home", kind: "system" as const, color: "#272a30" }
+            : token === "View"
+              ? { index: 8, label: "Select", shortLabel: "Select", kind: "system" as const, color: "#272a30" }
+              : XBOX_BUTTON_META[token]
+    const defaultBorder =
+      token === "A"
+        ? "#4ade80"
+        : token === "B"
+          ? "#f87171"
+          : token === "X"
+            ? "#60a5fa"
+            : token === "Y"
+              ? "#fbbf24"
+              : "#64748b"
+    const ov = overrides[token]
+    record[token] = Object.freeze({
+      id: token,
+      family,
+      index: ov?.index ?? std.index,
+      label: ov?.label ?? std.label,
+      shortLabel: ov?.shortLabel ?? std.shortLabel,
+      kind: ov?.kind ?? std.kind,
+      color: ov?.color ?? std.color,
+      borderColor: ov?.borderColor ?? defaultBorder,
+    })
+  }
+  return Object.freeze(record)
+}
+
+const GAMEPAD_META_BY_FAMILY: Readonly<Record<GamepadFamily, Readonly<Record<GamepadInputToken, GamepadButtonGlyphMeta>>>> =
+  Object.freeze({
+    standard: buildFamilyMetaTable("standard", {}),
+    symbols: buildFamilyMetaTable("symbols", {
+      A: { label: "Cross", shortLabel: "✕", color: "#2563eb", borderColor: "#60a5fa" },
+      B: { label: "Circle", shortLabel: "◯", color: "#dc2626", borderColor: "#f87171" },
+      X: { label: "Square", shortLabel: "▢", color: "#db2777", borderColor: "#f472b6" },
+      Y: { label: "Triangle", shortLabel: "△", color: "#059669", borderColor: "#34d399" },
+      LB: { label: "L1", shortLabel: "L1" },
+      RB: { label: "R1", shortLabel: "R1" },
+      LT: { label: "L2", shortLabel: "L2" },
+      RT: { label: "R2", shortLabel: "R2" },
+      View: { label: "Create", shortLabel: "Create" },
+      Menu: { label: "Options", shortLabel: "Options" },
+      LS: { label: "Left Stick", shortLabel: "L3" },
+      RS: { label: "Right Stick", shortLabel: "R3" },
+    }),
+    "east-confirm": buildFamilyMetaTable("east-confirm", {
+      A: { label: "B", shortLabel: "B", color: "#d97706", borderColor: "#fbbf24" },
+      B: { label: "A", shortLabel: "A", color: "#dc2626", borderColor: "#f87171" },
+      X: { label: "Y", shortLabel: "Y", color: "#198038", borderColor: "#4ade80" },
+      Y: { label: "X", shortLabel: "X", color: "#0078D4", borderColor: "#60a5fa" },
+      LB: { label: "L", shortLabel: "L" },
+      RB: { label: "R", shortLabel: "R" },
+      LT: { label: "ZL", shortLabel: "ZL" },
+      RT: { label: "ZR", shortLabel: "ZR" },
+      View: { label: "Minus", shortLabel: "-" },
+      Menu: { label: "Plus", shortLabel: "+" },
+    }),
+  })
+
+/**
+ * Resolves brand-neutral glyph metadata (label, short symbol, physical face color, and border color)
+ * for any W3C standard positional button or stick token against the connected `gamepadId`.
+ */
+export function resolveGamepadButtonMeta(
+  buttonId: GamepadInputToken,
+  gamepadId = "",
+): GamepadButtonGlyphMeta {
+  const family = detectGamepadFamily(gamepadId)
+  const table = GAMEPAD_META_BY_FAMILY[family]
+  return table[buttonId] ?? table.A
+}
+
+export interface VirtualAxisOptions {
+  readonly sensitivity?: number
+  readonly gravity?: number
+  readonly snap?: boolean
+}
+
+export const VIRTUAL_AXIS_DEFAULTS = Object.freeze({
+  sensitivity: 3.2,
+  gravity: 5.5,
+  snap: true,
+})
+
+/**
+ * Zero-allocation virtual analog axis ramp (`[-1, 1]`) for digital keys (e.g. `WASD`):
+ * - Ramps toward `targetDir` (`-1`, `0`, or `+1`) at `sensitivity` units/sec.
+ * - Decays back to `0` on release (`targetDir === 0`) at `gravity` units/sec.
+ * - Immediately zeroes opposing momentum on direction reversal when `snap` is `true`.
+ */
+export function stepVirtualAxis(
+  current: number,
+  targetDir: number,
+  dt: number,
+  options?: VirtualAxisOptions,
+): number {
+  const clampedDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0
+  if (clampedDt === 0) return Math.max(-1, Math.min(1, Number.isFinite(current) ? current : 0))
+  const sensitivity = options?.sensitivity ?? VIRTUAL_AXIS_DEFAULTS.sensitivity
+  const gravity = options?.gravity ?? VIRTUAL_AXIS_DEFAULTS.gravity
+  const snap = options?.snap ?? VIRTUAL_AXIS_DEFAULTS.snap
+  let val = Number.isFinite(current) ? current : 0
+  const dir = targetDir > 0 ? 1 : targetDir < 0 ? -1 : 0
+
+  if (dir === 0) {
+    const step = Math.max(0, gravity) * clampedDt
+    if (Math.abs(val) <= step) return 0
+    return Math.max(-1, Math.min(1, val - Math.sign(val) * step))
+  }
+
+  if (snap && ((dir > 0 && val < 0) || (dir < 0 && val > 0))) {
+    val = 0
+  }
+  const next = val + dir * Math.max(0, sensitivity) * clampedDt
+  return Math.max(-1, Math.min(1, next))
 }

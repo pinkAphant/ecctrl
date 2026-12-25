@@ -47,7 +47,27 @@ const defaultButtonCapStyle: React.CSSProperties = {
     pointerEvents: "none",
 }
 
-const VirtualButton = (props: VirtualButtonProps) => {
+const VirtualButton = ({
+    id,
+    label,
+    mode = "hold",
+    pressScale = 1.3,
+    activeOpacity = 0.5,
+    activeCapStyle,
+    onDragDelta,
+    onActiveChange,
+    buttonWrapperStyle: wrapperStyleProp,
+    buttonCapStyle: capStyleProp,
+    style: inlineStyleProp,
+    onContextMenu,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onLostPointerCapture,
+    props: _innerProps,
+    ...rest
+}: VirtualButtonProps) => {
     // Reference to the button cap element for style manipulation
     const capRef = useRef<HTMLDivElement>(null);
     const activePointerIdRef = useRef<number | null>(null);
@@ -56,19 +76,16 @@ const VirtualButton = (props: VirtualButtonProps) => {
     // Zustand store for managing button states
     const setButtonActive = useButtonStore((state) => state.setButtonActive)
 
-    const mode = props.mode ?? "hold";
-    const pressScale = props.pressScale ?? 1.3;
-    const activeOpacity = props.activeOpacity ?? 0.5;
-
     // Styles for the button wrapper
     const buttonWrapperStyle: React.CSSProperties = {
         ...defaultButtonWrapperStyle,
-        ...props.buttonWrapperStyle,
+        ...inlineStyleProp,
+        ...wrapperStyleProp,
     }
     // Styles for the button cap
     const buttonCapStyle: React.CSSProperties = {
         ...defaultButtonCapStyle,
-        ...props.buttonCapStyle,
+        ...capStyleProp,
     }
 
     const applyCapVisual = useCallback((active: boolean) => {
@@ -76,19 +93,19 @@ const VirtualButton = (props: VirtualButtonProps) => {
         if (active) {
             capRef.current.style.transform = `translate(-50%, -50%) scale(${pressScale})`;
             capRef.current.style.opacity = String(activeOpacity);
-            if (props.activeCapStyle) Object.assign(capRef.current.style, props.activeCapStyle);
+            if (activeCapStyle) Object.assign(capRef.current.style, activeCapStyle);
         } else {
             const style = capRef.current.style;
-            if (props.activeCapStyle) {
-                for (const key of Object.keys(props.activeCapStyle)) {
+            if (activeCapStyle) {
+                for (const key of Object.keys(activeCapStyle)) {
                     (style as unknown as Record<string, string>)[key] = "";
                 }
-                Object.assign(style, defaultButtonCapStyle, props.buttonCapStyle);
+                Object.assign(style, defaultButtonCapStyle, capStyleProp);
             }
             style.transform = "translate(-50%, -50%) scale(1)";
             style.opacity = "1";
         }
-    }, [pressScale, activeOpacity, props.activeCapStyle, props.buttonCapStyle]);
+    }, [pressScale, activeOpacity, activeCapStyle, capStyleProp]);
 
     // Preserve active cap visuals across parent re-renders while held or toggled
     useLayoutEffect(() => {
@@ -112,16 +129,16 @@ const VirtualButton = (props: VirtualButtonProps) => {
         if (mode === "toggle") {
             const next = !toggledRef.current;
             toggledRef.current = next;
-            setButtonActive(props.id, next);
+            setButtonActive(id, next);
             applyCapVisual(next);
-            props.onActiveChange?.(next);
+            onActiveChange?.(next);
             return;
         }
 
-        setButtonActive(props.id, true);
+        setButtonActive(id, true);
         applyCapVisual(true);
-        props.onActiveChange?.(true);
-    }, [setButtonActive, props.id, props.onActiveChange, mode, applyCapVisual])
+        onActiveChange?.(true);
+    }, [setButtonActive, id, onActiveChange, mode, applyCapVisual])
 
     /**
      * Drag-through: streams pointer deltas while the button is held
@@ -132,8 +149,8 @@ const VirtualButton = (props: VirtualButtonProps) => {
         const dy = e.clientY - lastDragPosRef.current.y;
         lastDragPosRef.current.x = e.clientX;
         lastDragPosRef.current.y = e.clientY;
-        if (dx !== 0 || dy !== 0) props.onDragDelta?.(dx, dy, e);
-    }, [props.onDragDelta]);
+        if (dx !== 0 || dy !== 0) onDragDelta?.(dx, dy, e);
+    }, [onDragDelta]);
 
     /**
      * Function to reset the button state for the active pointer
@@ -144,10 +161,10 @@ const VirtualButton = (props: VirtualButtonProps) => {
         activePointerIdRef.current = null;
         lastDragPosRef.current = null;
         if (mode === "toggle") return;
-        setButtonActive(props.id, false);
+        setButtonActive(id, false);
         applyCapVisual(false);
-        props.onActiveChange?.(false);
-    }, [setButtonActive, props.id, props.onActiveChange, mode, applyCapVisual]);
+        onActiveChange?.(false);
+    }, [setButtonActive, id, onActiveChange, mode, applyCapVisual]);
 
     const applyCapVisualRef = useRef(applyCapVisual);
     useEffect(() => {
@@ -159,24 +176,46 @@ const VirtualButton = (props: VirtualButtonProps) => {
         activePointerIdRef.current = null;
         lastDragPosRef.current = null;
         toggledRef.current = false;
-        setButtonActive(props.id, false);
+        setButtonActive(id, false);
         applyCapVisualRef.current(false);
-    }, [setButtonActive, props.id]);
+    }, [setButtonActive, id]);
 
     return (
         <div
-            id={`ecctrl-virtual-button-${props.id}`}
-            aria-label={props["aria-label"]}
+            {...rest}
+            id={`ecctrl-virtual-button-${id}`}
             style={buttonWrapperStyle}
-            onContextMenu={(e) => e.preventDefault()}
-            onPointerDown={pressFunction}
-            onPointerMove={props.onDragDelta ? moveFunction : undefined}
-            onPointerUp={(e) => resetFunction(e.pointerId)}
-            onPointerCancel={(e) => resetFunction(e.pointerId)}
-            onLostPointerCapture={(e) => resetFunction(e.pointerId)}
+            onContextMenu={(e) => {
+                e.preventDefault();
+                onContextMenu?.(e);
+            }}
+            onPointerDown={(e) => {
+                pressFunction(e);
+                onPointerDown?.(e);
+            }}
+            onPointerMove={
+                onDragDelta || onPointerMove
+                    ? (e) => {
+                          if (onDragDelta) moveFunction(e);
+                          onPointerMove?.(e);
+                      }
+                    : undefined
+            }
+            onPointerUp={(e) => {
+                resetFunction(e.pointerId);
+                onPointerUp?.(e);
+            }}
+            onPointerCancel={(e) => {
+                resetFunction(e.pointerId);
+                onPointerCancel?.(e);
+            }}
+            onLostPointerCapture={(e) => {
+                resetFunction(e.pointerId);
+                onLostPointerCapture?.(e);
+            }}
         >
-            <div id={`virtual-button-cap-${props.id}`} style={buttonCapStyle} ref={capRef}>
-                {props.label}
+            <div id={`virtual-button-cap-${id}`} style={buttonCapStyle} ref={capRef}>
+                {label}
             </div>
         </div>
     )
