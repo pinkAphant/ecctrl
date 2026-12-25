@@ -56,16 +56,27 @@ const defaultJoystickKnobStyle: React.CSSProperties = {
     // backgroundImage: 'url("./images/Demo1.png")',
 }
 
-const Joystick = (props: JoystickProps) => {
-    // Maximum radius for the joystick movement
-    const joystickMaxRadius = props.joystickMaxRadius ?? 50
-
+const Joystick = ({
+    id,
+    joystickMaxRadius = 50,
+    joystickWrapperStyle: wrapperStyleProp,
+    joystickBaseStyle: baseStyleProp,
+    joystickKnobStyle: knobStyleProp,
+    floating = false,
+    axis = "both",
+    sprintLockRatio,
+    onSprintLockChange,
+    onMove,
+    props: _innerProps,
+    ...rest
+}: JoystickProps) => {
     // Refs for the joystick base and knob elements
     const baseRef = useRef<HTMLDivElement>(null);
     const knobRef = useRef<HTMLDivElement>(null);
     const activePointerIdRef = useRef<number | null>(null);
     const centerRef = useRef<{ x: number; y: number } | null>(null);
     const releaseTransitionRef = useRef("");
+    const sprintLockedRef = useRef(false);
 
     // Zustand store hooks for joystick state management
     const setJoystick = useJoystickStore((state) => state.setJoystick)
@@ -74,18 +85,24 @@ const Joystick = (props: JoystickProps) => {
     // Styles for the joystick wrapper
     const joystickWrapperStyle: React.CSSProperties = {
         ...defaultJoystickWrapperStyle,
-        ...props.joystickWrapperStyle,
+        ...wrapperStyleProp,
     }
     // Style for the joystick base
     const joystickBaseStyle: React.CSSProperties = {
         ...defaultJoystickBaseStyle,
-        ...props.joystickBaseStyle,
+        ...baseStyleProp,
     }
     // Style for the joystick knob
     const joystickKnobStyle: React.CSSProperties = {
         ...defaultJoystickKnobStyle,
-        ...props.joystickKnobStyle,
+        ...knobStyleProp,
     }
+
+    const updateSprintLock = useCallback((locked: boolean) => {
+        if (sprintLockedRef.current === locked) return;
+        sprintLockedRef.current = locked;
+        onSprintLockChange?.(locked);
+    }, [onSprintLockChange]);
 
     /**
      * Function to handle joystick movement
@@ -95,20 +112,26 @@ const Joystick = (props: JoystickProps) => {
         if (!knobRef.current || !centerRef.current) return;
 
         // Calculate the difference from the center
-        let dx = x - centerRef.current.x;
-        let dy = y - centerRef.current.y;
-        const distance = Math.hypot(dx, dy);
+        let dx = axis === "y" ? 0 : x - centerRef.current.x;
+        let dy = axis === "x" ? 0 : y - centerRef.current.y;
+        const rawDistance = Math.hypot(dx, dy);
+        const locked = sprintLockRatio !== undefined && rawDistance >= joystickMaxRadius * sprintLockRatio && dy < 0;
+        updateSprintLock(locked);
+
         // If the distance exceeds the maximum radius, scale down the movement
-        if (distance > joystickMaxRadius) {
-            dx *= joystickMaxRadius / distance;
-            dy *= joystickMaxRadius / distance;
+        if (rawDistance > joystickMaxRadius) {
+            dx *= joystickMaxRadius / rawDistance;
+            dy *= joystickMaxRadius / rawDistance;
         }
 
         // Update the knob position
         knobRef.current.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
         // Update the joystick state in the store
-        setJoystick(dx / joystickMaxRadius, -dy / joystickMaxRadius, props.id);
-    }, [setJoystick, props.id, joystickMaxRadius]);
+        const nx = dx / joystickMaxRadius;
+        const ny = -dy / joystickMaxRadius;
+        setJoystick(nx, ny, id);
+        onMove?.(nx, ny, locked);
+    }, [setJoystick, id, joystickMaxRadius, axis, sprintLockRatio, updateSprintLock, onMove]);
 
     /**
      * Function to reset the joystick state
@@ -122,15 +145,27 @@ const Joystick = (props: JoystickProps) => {
             knobRef.current.style.transition = releaseTransitionRef.current;
             knobRef.current.style.transform = 'translate(-50%, -50%)';
         }
-        resetJoystick(props.id)
-    }, [resetJoystick, props.id])
+        if (floating && baseRef.current) {
+            baseRef.current.style.left = String(joystickBaseStyle.left ?? "50%");
+            baseRef.current.style.top = String(joystickBaseStyle.top ?? "50%");
+        }
+        updateSprintLock(false);
+        resetJoystick(id);
+        onMove?.(0, 0, false);
+    }, [resetJoystick, id, floating, joystickBaseStyle.left, joystickBaseStyle.top, updateSprintLock, onMove])
 
     // Reset joystick when this component unmounts
-    useEffect(() => () => resetJoystick(props.id), [resetJoystick, props.id]);
+    useEffect(() => () => {
+        resetJoystick(id);
+        updateSprintLock(false);
+    }, [resetJoystick, id, updateSprintLock]);
+
+    const suffix = id ? `-${id}` : "";
 
     return (
         <div
-            id="ecctrl-joystick"
+            {...rest}
+            id={`ecctrl-joystick${suffix}`}
             style={joystickWrapperStyle}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
@@ -139,16 +174,26 @@ const Joystick = (props: JoystickProps) => {
 
                 if (activePointerIdRef.current !== null) return;
 
-                const rect = baseRef.current?.getBoundingClientRect();
-                if (!rect || !knobRef.current) return;
+                const base = baseRef.current;
+                const knob = knobRef.current;
+                if (!base || !knob) return;
+
+                if (floating) {
+                    const wrapperRect = e.currentTarget.getBoundingClientRect();
+                    base.style.left = `${e.clientX - wrapperRect.left}px`;
+                    base.style.top = `${e.clientY - wrapperRect.top}px`;
+                    centerRef.current = { x: e.clientX, y: e.clientY };
+                } else {
+                    const rect = base.getBoundingClientRect();
+                    centerRef.current = {
+                        x: rect.left + rect.width / 2,
+                        y: rect.top + rect.height / 2,
+                    };
+                }
 
                 activePointerIdRef.current = e.pointerId;
-                centerRef.current = {
-                    x: rect.left + rect.width / 2,
-                    y: rect.top + rect.height / 2,
-                };
-                releaseTransitionRef.current = knobRef.current.style.transition;
-                knobRef.current.style.transition = "none";
+                releaseTransitionRef.current = knob.style.transition;
+                knob.style.transition = "none";
                 e.currentTarget.setPointerCapture(e.pointerId);
                 moveFunction(e.clientX, e.clientY)
             }}
@@ -161,8 +206,8 @@ const Joystick = (props: JoystickProps) => {
             onPointerCancel={(e) => resetFunction(e.pointerId)}
             onLostPointerCapture={(e) => resetFunction(e.pointerId)}
         >
-            <div id="joystick-base" style={joystickBaseStyle} ref={baseRef} >
-                <div id="joystick-knob" style={joystickKnobStyle} ref={knobRef} />
+            <div id={`joystick-base${suffix}`} style={joystickBaseStyle} ref={baseRef} >
+                <div id={`joystick-knob${suffix}`} style={joystickKnobStyle} ref={knobRef} />
             </div>
         </div>
     )
@@ -175,5 +220,10 @@ export interface JoystickProps extends React.HTMLAttributes<HTMLDivElement> {
     joystickWrapperStyle?: React.CSSProperties;
     joystickBaseStyle?: React.CSSProperties;
     joystickKnobStyle?: React.CSSProperties;
+    floating?: boolean;
+    axis?: "both" | "x" | "y";
+    sprintLockRatio?: number;
+    onSprintLockChange?: (locked: boolean) => void;
+    onMove?: (x: number, y: number, sprintLocked: boolean) => void;
     props?: React.HTMLAttributes<HTMLDivElement>;
 }
