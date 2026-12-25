@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { clamp } from "three/src/math/MathUtils.js";
 import type { RapierRigidBody } from "@react-three/rapier";
+import { inputAxis, resolveThrottleCommand } from "./input";
 import type { VehicleInput } from "./types";
 import type { PropellerInfoType } from "./components/ThrustPropeller";
 
@@ -41,7 +42,7 @@ export type FlightConfigType = {
     controlRefSpeed: number;
     /** Propwash dynamic-pressure fraction coupling forward propeller thrust over tail surfaces. */
     propwashAuthority: number;
-    /** Elevator pitch torque authority (N*m at full dynamic-pressure saturation, or scaled by I_x). */
+    /** Elevator pitch torque authority (rad/s^2 scaled by I_x). */
     pitchAuthority: number;
     /** Aileron roll torque authority (rad/s^2 scaled by I_z). */
     rollAuthority: number;
@@ -55,7 +56,7 @@ export type FlightConfigType = {
     dihedralStability: number;
     /** Aerodynamic angular-rate damping [pitch, yaw, roll] (1/s). */
     angularDampingRates: readonly [number, number, number];
-    /** Sticky throttle slew rate (1/s) when holding `throttleUp` / `throttleDown`. */
+    /** Engine throttle change per second at full input. */
     throttleSlewRate: number;
     /** Airbrake additional parasitic drag multiplier when `input.brake` is held airborne. */
     airbrakeDragCoef: number;
@@ -130,15 +131,10 @@ export function evaluateWingLiftCoef(aoaRad: number, config: FlightConfigType = 
 }
 
 export function hasFlightInput(input: VehicleInput, currentThrottle: number): boolean {
+    if (currentThrottle > 0) return true;
+    const slew = resolveThrottleCommand(input);
+    if (slew > 0) return true;
     return Boolean(
-        currentThrottle > 1e-4 ||
-        input.throttleUp ||
-        input.throttleDown ||
-        input.forward ||
-        input.backward ||
-        input.boost ||
-        input.brake ||
-        (input.throttle !== undefined && Math.abs(input.throttle) > 1e-4) ||
         input.yawLeft ||
         input.yawRight ||
         input.steerLeft ||
@@ -147,10 +143,10 @@ export function hasFlightInput(input: VehicleInput, currentThrottle: number): bo
         input.pitchBackward ||
         input.rollLeft ||
         input.rollRight ||
-        Math.abs(input.joystickL?.x ?? 0) > 1e-4 ||
-        Math.abs(input.joystickL?.y ?? 0) > 1e-4 ||
-        Math.abs(input.joystickR?.x ?? 0) > 1e-4 ||
-        Math.abs(input.joystickR?.y ?? 0) > 1e-4
+        input.boost ||
+        input.joystickL?.x ||
+        input.joystickR?.x ||
+        input.joystickR?.y,
     );
 }
 
@@ -189,7 +185,6 @@ export function stepFlightControl({
     body,
     input,
     dt,
-    enableCustomGravity,
     config,
     state,
 }: StepFlightParams): void {
@@ -198,24 +193,13 @@ export function stepFlightControl({
     if (body.isSleeping()) {
         if (!hasFlightInput(input, state.throttle)) return;
         body.wakeUp();
-        if (enableCustomGravity) return;
+        return;
     }
 
-    // 1. Update forward engine throttle state
-    if (input.throttle !== undefined) {
-        state.throttle = clamp(input.throttle, 0, 1);
-    } else {
-        const slew =
-            (input.throttleUp || input.forward ? 1 : 0) -
-            (input.throttleDown ? 1 : 0) +
-            (input.joystickL?.y ?? 0);
-        if (Math.abs(slew) > 1e-3) {
-            state.throttle = clamp(state.throttle + slew * config.throttleSlewRate * dt, 0, 1);
-        }
-        if (input.brake && state.throttle > 0 && !input.throttleUp && !input.forward) {
-            state.throttle = Math.max(0, state.throttle - config.throttleSlewRate * 1.5 * dt);
-        }
-    }
+    // The axis changes engine throttle. Centering it holds the current engine setting.
+    const slew = resolveThrottleCommand(input);
+    const rate = input.brake && slew <= 0 ? slew - 1.5 : slew;
+    state.throttle = clamp(state.throttle + rate * config.throttleSlewRate * dt, 0, 1);
 
     const tPos = body.translation();
     const tRot = body.rotation();
@@ -228,7 +212,7 @@ export function stepFlightControl({
     _linVel.set(tLin.x, tLin.y, tLin.z);
     _angVel.set(tAng.x, tAng.y, tAng.z);
 
-    // 2. Apply forward propulsion across axial/vectored thrusters (never quadcopter hoverThrottle!)
+    // 2. Apply forward propulsion across axial/vectored thrusters (never quadcopter hoverThrottle)
     let totalForwardThrustN = 0;
     let sumMaxForwardThrustN = 0;
     propellers.forEach((ref) => {
@@ -242,7 +226,7 @@ export function stepFlightControl({
         }
         const maxT = Math.max(0, info.maxThrust ?? 0);
         const boostMul = input.boost ? Math.max(1, info.boostMultiplier ?? 1) : 1;
-        const finalThrottle = state.throttle > 1e-4 ? state.throttle * boostMul : 0;
+        const finalThrottle = state.throttle * boostMul;
         const thrustN = maxT * finalThrottle;
 
         if (info.thrustDir.z > 0.25) {
@@ -259,7 +243,7 @@ export function stepFlightControl({
         info.finalThrottle = finalThrottle;
         info.setThrottle?.(Math.min(1, finalThrottle));
 
-        if (thrustN > 1e-4) {
+        if (thrustN > 0) {
             const torqueRatio = info.torqueRatio ?? 0;
             info.thrustImpulse.copy(_wThrustDir).multiplyScalar(thrustN * dt);
             info.torqueImpulse.copy(_wTorqueDir).multiplyScalar(thrustN * torqueRatio * dt);
@@ -285,7 +269,8 @@ export function stepFlightControl({
 
     let aoa = 0;
     let sideslip = 0;
-    if (speed > 0.25 && rho > 0) {
+
+    if (speed > 0.35 && rho > 0) {
         const horizPlaneSpeed = Math.sqrt(_localVel.y * _localVel.y + _localVel.z * _localVel.z);
         // Only generate cambered airfoil lift in forward airflow; reverse rollout only feels parasitic drag
         const forwardFlowFactor = clamp(_localVel.z / Math.max(speed * 0.35, 0.5), 0, 1);
@@ -296,15 +281,22 @@ export function stepFlightControl({
 
         const cl = evaluateWingLiftCoef(aoa, config) * forwardFlowFactor;
         const inducedDrag = (cl * cl) / Math.max(Math.PI * aspectRatio * Math.max(0.1, config.oswaldEfficiency), 0.5);
+        const stall = Math.max(0.08, config.stallAngle);
+        const stallT = clamp((Math.abs(aoa) - stall) / 0.22, 0, 1);
+        const stallSmooth = stallT * stallT * (3 - 2 * stallT);
+        const sinA = Math.sin(aoa);
+        const stallPressureDrag = 1.8 * sinA * sinA * stallSmooth;
         const airbrakeCd = input.brake ? Math.max(0, config.airbrakeDragCoef) : 0;
-        const cd = Math.max(0, config.parasiticDragCoef) + inducedDrag + airbrakeCd;
+        const cd = Math.max(0, config.parasiticDragCoef) + inducedDrag + stallPressureDrag + airbrakeCd;
         const cy = -config.sideForceSlope * sideslip;
 
         _localVelHat.copy(_localVel).divideScalar(speed);
-        // Strictly orthogonal to airflow in symmetry plane: v_hat x (+X_local) -> +Y_local at level flight
-        _liftDirLocal.crossVectors(_localVelHat, _xLocal);
-        if (_liftDirLocal.lengthSq() > 1e-8) _liftDirLocal.normalize();
-        else _liftDirLocal.set(0, 1, 0);
+        // Orthogonal to longitudinal airflow in symmetry plane: (0, v_y, v_z)_hat x (+X_local) -> +Y_local at level flight
+        if (horizPlaneSpeed > 1e-4) {
+            _liftDirLocal.set(0, _localVel.z / horizPlaneSpeed, -_localVel.y / horizPlaneSpeed);
+        } else {
+            _liftDirLocal.set(0, 1, 0);
+        }
 
         const liftN = dynPressure * area * cl;
         const dragN = dynPressure * area * cd;
@@ -329,23 +321,9 @@ export function stepFlightControl({
     }
 
     // 4. Control Surfaces (Elevator / Aileron / Rudder) + Static Weathervane Stability & Aero Damping
-    const pitchIn = clamp(
-        (input.pitchForward ? 1 : 0) - (input.pitchBackward ? 1 : 0) + (input.joystickR?.y ?? 0),
-        -1,
-        1,
-    );
-    const rollIn = clamp(
-        (input.rollRight ? 1 : 0) - (input.rollLeft ? 1 : 0) + (input.joystickR?.x ?? 0),
-        -1,
-        1,
-    );
-    const yawIn = clamp(
-        (input.yawLeft || input.steerLeft ? 1 : 0) -
-            (input.yawRight || input.steerRight ? 1 : 0) -
-            (input.joystickL?.x ?? 0),
-        -1,
-        1,
-    );
+    const pitchIn = inputAxis(input.pitchForward, input.pitchBackward, input.joystickR?.y);
+    const rollIn = inputAxis(input.rollRight, input.rollLeft, input.joystickR?.x);
+    const yawIn = inputAxis(input.yawLeft || input.steerLeft, input.yawRight || input.steerRight, -(input.joystickL?.x ?? 0));
 
     const refQ = 0.5 * Math.max(rho, 1.225) * Math.max(1, config.controlRefSpeed * config.controlRefSpeed);
     const aeroQAuthority = rho > 0 ? dynPressure / (dynPressure + refQ) : 0;

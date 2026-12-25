@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@react-three/rapier";
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, useEffect } from "react";
-import { type Collider, type ColliderShapeCastHit, type RayColliderIntersection } from "@dimforge/rapier3d-compat";
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat";
 import { clamp } from "three/src/math/MathUtils.js";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData } from "../curves/CurveLUT";
@@ -765,7 +765,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
    */
   const isOnMovingObjectDetect = useCallback((body: RapierRigidBody) => {
     // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
-    if (followPlatform && rayHitBody.current && isOnGround.current && rayHitBody.current.bodyType() !== 1) {
+    if (followPlatform && rayHitBody.current && isOnGround.current && !rayHitBody.current.isFixed()) {
       isOnMovingObject.current = true;
 
       // Find the proper rigid body mass ratio

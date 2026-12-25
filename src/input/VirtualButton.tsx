@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import React, { useRef, useCallback, useEffect } from "react"
+import React, { useRef, useCallback, useEffect, useLayoutEffect } from "react"
 import { useButtonStore } from "./stores/useButtonStore";
 
 // Default style for the virtual button wrapper
@@ -90,6 +90,12 @@ const VirtualButton = (props: VirtualButtonProps) => {
         }
     }, [pressScale, activeOpacity, props.activeCapStyle, props.buttonCapStyle]);
 
+    // Preserve active cap visuals across parent re-renders while held or toggled
+    useLayoutEffect(() => {
+        const isActive = mode === "toggle" ? toggledRef.current : activePointerIdRef.current !== null;
+        if (isActive) applyCapVisual(true);
+    });
+
     /**
      * Function to handle button press, setting the button active state
      */
@@ -118,7 +124,7 @@ const VirtualButton = (props: VirtualButtonProps) => {
     }, [setButtonActive, props.id, props.onActiveChange, mode, applyCapVisual])
 
     /**
-     * PUBG-style drag-through: streams pointer deltas while the button is held
+     * Drag-through: streams pointer deltas while the button is held
      */
     const moveFunction = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
         if (activePointerIdRef.current !== e.pointerId || !lastDragPosRef.current) return;
@@ -184,7 +190,7 @@ export interface VirtualButtonProps extends React.HTMLAttributes<HTMLDivElement>
     pressScale?: number;
     activeOpacity?: number;
     activeCapStyle?: React.CSSProperties;
-    /** PUBG-style simultaneous drag-through callback: streams (dx, dy) pointer deltas while button is held. */
+    /** Simultaneous drag-through callback: streams (dx, dy) pointer deltas while button is held. */
     onDragDelta?: (dx: number, dy: number, e: React.PointerEvent<HTMLDivElement>) => void;
     onActiveChange?: (active: boolean) => void;
     buttonWrapperStyle?: React.CSSProperties;

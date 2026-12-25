@@ -75,7 +75,10 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     const reactionTorqueDir = useRef<THREE.Vector3>(new THREE.Vector3())
     const torqueInfluence = useRef<THREE.Vector3>(new THREE.Vector3())
     const throttle = useRef<number>(0)
-    const setThrottle = useCallback((value: number) => throttle.current = clamp(value, 0, 1), [])
+    const setThrottle = useCallback((value: number) => {
+        throttle.current = clamp(value, 0, 1)
+        propellerInfo.current.throttle = throttle.current
+    }, [])
 
     /**
      * Refs and handles
@@ -347,6 +350,14 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         // Correct frame rate difference
         const frameRateCorrection = 60 * world.timestep
 
+        if (vehicleBody.isSleeping()) {
+            propellerInfo.current.thrustImpulse.set(0, 0, 0)
+            propellerInfo.current.torqueImpulse.set(0, 0, 0)
+            if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
+            if (debug) updateDebugger()
+            return
+        }
+
         // Update vehicle info
         updateVehicleInfo(vehicleBody)
 
@@ -357,7 +368,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
 
         // Update debug indicators 
-        updateDebugger()
+        if (debug) updateDebugger()
     })
 
     return (

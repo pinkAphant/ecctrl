@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/ecctrl",
-  "version": "2.0.4-beta.23",
+  "version": "2.0.4-beta.24",
   "author": "Erdong Chen",
   "contributors": [
     "Nat Howard"
@@ -34,6 +34,7 @@
   },
   "files": [
     "dist",
+    "docs/api-reference.md",
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE"
@@ -98,7 +99,8 @@
       "require": "./dist/all.cjs",
       "import": "./dist/all.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./docs/api-reference.md": "./docs/api-reference.md"
   },
   "sideEffects": false,
   "publishConfig": {

@@ -13,7 +13,7 @@ import { VehicleContext } from "../EcctrlVehicle"
 import { useFrame, type ThreeElements } from "@react-three/fiber"
 import { type RapierRigidBody, useRapier } from "@react-three/rapier"
 import { clamp, generateUUID } from "three/src/math/MathUtils.js"
-import { type Collider, type ColliderShapeCastHit, type RayColliderIntersection } from "@dimforge/rapier3d-compat"
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat"
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData, type CurveLUT } from "../../curves/CurveLUT";
 import type { EcctrlUserDataType, ForwardRefComponent } from "../../shared/types";
@@ -331,6 +331,20 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
     wheelInfo.current.steerWheel = steerWheel
     wheelInfo.current.brakeWheel = brakeWheel
 
+    React.useLayoutEffect(() => {
+        const info = wheelInfo.current
+        info.enable = enable
+        if (enable) return
+        info.rayHit = null
+        info.rayHitBody = null
+        info.isOnPlatform = false
+        info.floatImp.set(0, 0, 0)
+        info.lngFricImp.set(0, 0, 0)
+        info.latFricImp.set(0, 0, 0)
+        smoothedLngImpulse.current = 0
+        smoothedLatImpulse.current = 0
+    }, [enable])
+
     /**
      * Register the wheel to vehicle on mount, and unregister on unmount
      */
@@ -631,8 +645,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      */
     const isOnMovingObjectDetect = useCallback((body: RapierRigidBody) => {
         // Body type 0 is rigid body, body type 1 is fixed body, body type 2 is kinematic body
-        if (followPlatform && rayHitBody.current && rayHitBody.current.bodyType() !== 1) {
-            isOnMovingObject.current = true;
+        if (followPlatform && rayHitBody.current && !rayHitBody.current.isFixed()) {
+            isOnMovingObject.current = true
 
             // Find the proper rigid body mass ratio
             if (rayHitBody.current.bodyType() === 0) {
@@ -642,8 +656,8 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
                 massRatio.current = 1
             }
 
-            // Calculate distance between rayOrigin and moving object
-            movingObjectPosition.current.copy(rayHitBody.current.translation())
+            // Calculate distance between rayOrigin and moving object centre of mass
+            movingObjectPosition.current.copy(rayHitBody.current.worldCom())
             distanceFromOriginToObjectPoint.current.copy(rayOrigin.current).sub(movingObjectPosition.current);
             // Moving object linear velocity
             movingObjectLinearVelocity.current.copy(rayHitBody.current.linvel())
@@ -957,14 +971,25 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Early exit if no vehicle body
         if (!vehicleBody) return
 
-        // Rapier zeroes the body velocity when it sleeps. Freeze the wheel too so its
-        // residual spin cannot re-wake the body and keep the car creeping.
         if (vehicleBody.isSleeping()) {
             wheelAngVel.current = 0
+            steerIncrement.current = 0
+            floatingImpulse.current.set(0, 0, 0)
             smoothedLngImpulse.current = 0
             smoothedLatImpulse.current = 0
             lngFrictionImp.current.set(0, 0, 0)
             latFrictionImp.current.set(0, 0, 0)
+            updateVehicleInfo(vehicleBody)
+            updateShapeCastDir(vehicleBody)
+            floatVehicle(vehicleBody)
+            isOnMovingObjectDetect(vehicleBody)
+            wheelInfo.current.rayHit = groundDetection === "rayCast" ? rayHit.current : shapeRayHit.current
+            wheelInfo.current.rayHitBody = rayHitBody.current
+            wheelInfo.current.rayHitFriciton = rayHitPointFriction.current
+            wheelInfo.current.isOnPlatform = isOnMovingObject.current
+            updateWheelModel()
+            if (debug) updateDebugger()
+            return
         }
 
         // Update vehicle info & wheel info
@@ -979,11 +1004,17 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Update wheel steering angle based on input
         steeringWheel()
 
-        // Update ray hit info (contact geometry and normal)
+        // Update ray hit info
         floatVehicle(vehicleBody)
 
-        // Detect if on a moving object using the fresh hit body
+        // Detect if on a moving object
         isOnMovingObjectDetect(vehicleBody)
+
+        // Refresh contact fields for same-frame readers
+        wheelInfo.current.rayHit = groundDetection === "rayCast" ? rayHit.current : shapeRayHit.current
+        wheelInfo.current.rayHitBody = rayHitBody.current
+        wheelInfo.current.rayHitFriciton = rayHitPointFriction.current
+        wheelInfo.current.isOnPlatform = isOnMovingObject.current
 
         // Compute relative ray hit point velocity (with/without moving object) using fresh hit normal
         computeRelativeVelocity()

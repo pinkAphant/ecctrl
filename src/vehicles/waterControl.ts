@@ -7,6 +7,7 @@
  */
 
 import { clamp } from "three/src/math/MathUtils.js";
+import { resolveThrottleCommand, inputAxis } from "./input";
 import type { VehicleInput } from "./types";
 
 export type WaterConfigType = {
@@ -60,7 +61,10 @@ export function submersionGate(submergedFraction: number, config: Partial<WaterC
 }
 
 export function waterMediumGain(submergedFraction: number, config: Partial<WaterConfigType> = DEFAULT_WATER_CONFIG): number {
-    const wet = submersionGate(submergedFraction, config);
+    return waterGainFromGate(submersionGate(submergedFraction, config), config);
+}
+
+export function waterGainFromGate(wet: number, config: Partial<WaterConfigType>): number {
     const air = clamp(config.airThrustScale ?? DEFAULT_WATER_CONFIG.airThrustScale, 0, 1);
     return air + (1 - air) * wet;
 }
@@ -74,23 +78,15 @@ export function surfacePaddleFactor(submergedFraction: number): number {
     return 4 * s * (1 - s);
 }
 
-export function resolveThrottleCommand(input: VehicleInput): number {
-    return clamp(
-        input.throttle !== undefined
-            ? input.throttle
-            : (input.forward || input.throttleUp ? 1 : 0)
-                - (input.backward || input.throttleDown ? 1 : 0)
-                + (input.joystickL?.y ?? 0),
-        -1,
-        1,
-    );
+export function waterDriveDemand(signed: number, config: Partial<WaterConfigType>): number {
+    if (signed >= 0) return signed;
+    const reverseScale = Math.max(0, config.reverseThrustScale ?? DEFAULT_WATER_CONFIG.reverseThrustScale);
+    return signed * reverseScale;
 }
 
 export function waterThrottle(input: VehicleInput, nozzleSubmerged: number, config: Partial<WaterConfigType> = DEFAULT_WATER_CONFIG): number {
-    const signed = resolveThrottleCommand(input);
-    if (signed === 0) return 0;
-    const reverseScale = Math.max(0, config.reverseThrustScale ?? DEFAULT_WATER_CONFIG.reverseThrustScale);
-    return (signed < 0 ? signed * reverseScale : signed) * waterMediumGain(nozzleSubmerged, config);
+    const demand = waterDriveDemand(resolveThrottleCommand(input), config);
+    return demand * waterMediumGain(nozzleSubmerged, config);
 }
 
 export function waterYawError(
@@ -101,13 +97,12 @@ export function waterYawError(
 ): number {
     const steeringSubmersion = config.steeringSubmersion ?? DEFAULT_WATER_CONFIG.steeringSubmersion;
     if (!(submergedFraction > steeringSubmersion)) return 0;
-    const steerIn = clamp(
-        (input.steerLeft || input.yawLeft ? 1 : 0)
-            - (input.steerRight || input.yawRight ? 1 : 0)
-            - (input.joystickL?.x ?? 0),
-        -1,
-        1,
-    );
+    const steerIn = inputAxis(input.steerLeft || input.yawLeft, input.steerRight || input.yawRight, -(input.joystickL?.x ?? 0));
     const authority = clamp(submergedFraction * 4, 0, 1);
     return (steerIn * (config.maxYawRate ?? DEFAULT_WATER_CONFIG.maxYawRate) * authority - currentYawRate) * authority;
+}
+
+export function hasWaterWakeInput(input: VehicleInput): boolean {
+    if (!input.brake && resolveThrottleCommand(input) !== 0) return true;
+    return inputAxis(input.steerLeft || input.yawLeft, input.steerRight || input.yawRight, -(input.joystickL?.x ?? 0)) !== 0;
 }

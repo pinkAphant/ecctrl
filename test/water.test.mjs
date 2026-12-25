@@ -14,7 +14,7 @@ function waterTree(vehicleRef, { waterConfig = {}, propellerProps = {}, paused =
     createElement(TimeControl, { paused, timeScale }),
     createElement(
       EcctrlVehicle,
-      { ref: vehicleRef, waterConfig },
+      { ref: vehicleRef, waterConfig, canSleep: true },
       createElement(CuboidCollider, { args: [1, 0.5, 2] }),
       createElement(ThrustPropeller, {
         position: [0, 0, -2],
@@ -36,7 +36,7 @@ test("water: pure helpers agree with the documented submersion curve", () => {
   assert.equal(waterThrottle({ forward: true }, 0), 0, "dry screw produces no thrust");
   close(waterThrottle({ forward: true }, 1), 1, 1e-12, "submerged full forward");
   close(waterThrottle({ backward: true }, 1), -0.3, 1e-12, "reverse scale");
-  close(waterThrottle({ throttle: 0.5 }, 1), 0.5, 1e-12, "analog throttle");
+  close(waterThrottle({ joystickL: { x: 0, y: 0.5 } }, 1), 0.5, 1e-12, "analog joystickL.y throttle");
 });
 
 test("water: a submerged propeller accelerates the real Rapier body along its thrust axis; a dry one does not", async () => {
@@ -46,7 +46,7 @@ test("water: a submerged propeller accelerates the real Rapier body along its th
   assert.ok(handle, "EcctrlVehicle exposes its handle");
   assert.equal(handle.propellersInfo.size, 1, "ThrustPropeller registered on the vehicle");
 
-  handle.setMovement({ throttle: 1 });
+  handle.setMovement({ forward: true });
   handle.setWaterState({ submergedFraction: 0, nozzleSubmerged: 0 });
   await scene.advance(5);
   const dry = handle.body.linvel();
@@ -72,8 +72,8 @@ test("water: boostMultiplier scales propeller impulse only while boost is held",
     await scene.unmount();
     return velocity;
   }
-  const base = await run({ throttle: 0.5 }, 1);
-  const boosted = await run({ throttle: 0.5, boost: true }, 2);
+  const base = await run({ joystickL: { x: 0, y: 0.5 } }, 1);
+  const boosted = await run({ joystickL: { x: 0, y: 0.5 }, boost: true }, 2);
   assert.ok(base > 0, "baseline thrust");
   close(boosted, base * 2, 1e-5, "boost doubles the impulse");
 });
@@ -96,12 +96,32 @@ test("water: brake drag and helm steering act on the real Rapier body when subme
   await scene.unmount();
 });
 
+test("water: idle submerged boat stays asleep until throttle or steering input", async () => {
+  const ref = createRef();
+  const scene = await mount(waterTree(ref));
+  const handle = ref.current;
+  handle.setWaterState({ submergedFraction: 0.6, nozzleSubmerged: 1 });
+  await scene.advance(10);
+  handle.body.sleep();
+  await scene.advance(30);
+  assert.equal(handle.body.isSleeping(), true, "idle submerged boat remains asleep");
+
+  handle.setMovement({ brake: true });
+  await scene.advance(10);
+  assert.equal(handle.body.isSleeping(), true, "holding water brake on a sleeping boat does not wake it");
+
+  handle.setMovement({ brake: false, forward: true });
+  await scene.advance(1);
+  assert.equal(handle.body.isSleeping(), false, "throttle input wakes the sleeping boat");
+  await scene.unmount();
+});
+
 test("water: disabled propeller produces zero thrust", async () => {
   const ref = createRef();
   const scene = await mount(waterTree(ref, { propellerProps: { enable: false } }));
   const handle = ref.current;
   handle.setWaterState({ submergedFraction: 1, nozzleSubmerged: 1 });
-  handle.setMovement({ throttle: 1 });
+  handle.setMovement({ forward: true });
   await scene.advance(6);
   close(handle.body.linvel().z, 0, 1e-6, "disabled propeller stays silent");
   await scene.unmount();

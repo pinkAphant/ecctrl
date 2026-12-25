@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { clamp } from "three/src/math/MathUtils.js";
 import type { RapierRigidBody } from "@react-three/rapier";
+import { hasVehicleInput, inputAxis } from "./input";
 import type { VehicleInput } from "./types";
 import type { PropellerInfoType } from "./components/ThrustPropeller";
 import type { WheelInfoType } from "./components/ShapeCastWheel";
@@ -82,27 +83,23 @@ export function createHeliState(): HeliState {
     };
 }
 
-export function hasHeliInput(input: VehicleInput): boolean {
+export const hasHeliInput = hasVehicleInput;
+
+export function hasHeliWakeInput(input: VehicleInput, state: Readonly<HeliState>): boolean {
+    if (state.airborne) return hasVehicleInput(input);
+    const collectiveIn = inputAxis(input.throttleUp, input.throttleDown, input.joystickL?.y);
     return Boolean(
-        input.throttleUp ||
-        input.throttleDown ||
-        input.boost ||
-        input.brake ||
-        (input.throttle !== undefined && Math.abs(input.throttle) > 1e-4) ||
+        collectiveIn > 0.02 ||
         input.yawLeft ||
         input.yawRight ||
-        input.steerLeft ||
-        input.steerRight ||
         input.pitchForward ||
         input.pitchBackward ||
-        input.forward ||
-        input.backward ||
         input.rollLeft ||
         input.rollRight ||
-        Math.abs(input.joystickL?.x ?? 0) > 1e-4 ||
-        Math.abs(input.joystickL?.y ?? 0) > 1e-4 ||
-        Math.abs(input.joystickR?.x ?? 0) > 1e-4 ||
-        Math.abs(input.joystickR?.y ?? 0) > 1e-4
+        input.boost ||
+        input.joystickL?.x ||
+        input.joystickR?.x ||
+        input.joystickR?.y,
     );
 }
 
@@ -190,16 +187,15 @@ export function stepHeliControl({
     upAxis,
     gravityMag,
     dt,
-    enableCustomGravity,
     config,
     state,
 }: StepHeliParams): void {
     if (!body || !(dt > 0) || propellers.size === 0) return;
 
     if (body.isSleeping()) {
-        if (!hasHeliInput(input)) return;
+        if (!hasHeliWakeInput(input, state)) return;
         body.wakeUp();
-        if (enableCustomGravity) return;
+        return;
     }
 
     const tPos = body.translation();
@@ -219,14 +215,9 @@ export function stepHeliControl({
     _bodyY.set(0, 1, 0).applyQuaternion(_quat);
     _bodyZ.set(0, 0, 1).applyQuaternion(_quat);
 
-    const zeroG = gravityMag < 0.01;
-    if (zeroG) {
-        _up.copy(_bodyY);
-    } else {
-        _up.copy(upAxis);
-        if (_up.lengthSq() < 1e-6) _up.set(0, 1, 0);
-        else _up.normalize();
-    }
+    // Gravity sets the load. Keep the supplied frame even in a weak field.
+    if (upAxis.lengthSq() > 0) _up.copy(upAxis).normalize();
+    else _up.copy(_bodyY);
 
     _mainRotors.length = 0;
     _tailRotors.length = 0;
@@ -264,30 +255,10 @@ export function stepHeliControl({
     }
 
     // Pilot controls: collective, pedals (yaw), cyclic pitch & roll
-    const collectiveIn = clamp(
-        input.throttle !== undefined
-            ? input.throttle
-            : (input.throttleUp ? 1 : 0) - (input.throttleDown ? 1 : 0) + (input.joystickL?.y ?? 0),
-        -1,
-        1,
-    );
-    const yawIn = clamp(
-        (input.yawLeft || input.steerLeft ? 1 : 0) -
-            (input.yawRight || input.steerRight ? 1 : 0) -
-            (input.joystickL?.x ?? 0),
-        -1,
-        1,
-    );
-    const pitchIn = clamp(
-        (input.pitchForward ? 1 : 0) - (input.pitchBackward ? 1 : 0) + (input.joystickR?.y ?? 0),
-        -1,
-        1,
-    );
-    const rollIn = clamp(
-        (input.rollRight ? 1 : 0) - (input.rollLeft ? 1 : 0) + (input.joystickR?.x ?? 0),
-        -1,
-        1,
-    );
+    const collectiveIn = inputAxis(input.throttleUp, input.throttleDown, input.joystickL?.y);
+    const yawIn = inputAxis(input.yawLeft || input.steerLeft, input.yawRight || input.steerRight, -(input.joystickL?.x ?? 0));
+    const pitchIn = inputAxis(input.pitchForward, input.pitchBackward, input.joystickR?.y);
+    const rollIn = inputAxis(input.rollRight, input.rollLeft, input.joystickR?.x);
 
     const totalMass = Math.max(1e-3, body.mass() + Math.max(0, config.extraMassKg));
     const pInertia = body.principalInertia();
@@ -297,51 +268,7 @@ export function stepHeliControl({
 
     _angVelLocal.copy(_angVel).applyQuaternion(_invQuat);
 
-    // 0g vacuum flight: direct collective thrust + rate-damped attitude control
-    if (zeroG) {
-        const mainThrottle = clamp(collectiveIn, 0, 1);
-        state.airborne = mainThrottle > 0.01;
-        state.collective = mainThrottle;
-
-        let mainShaftTorqueY = 0;
-        for (let i = 0; i < _mainRotors.length; i++) {
-            const m = _mainRotors[i]!;
-            const thrustN = (m.maxThrust ?? 0) * mainThrottle;
-            const reactMag = thrustN * (m.torqueRatio ?? 0);
-            mainShaftTorqueY += m.torqueDir.y * reactMag;
-
-            _wThrustDir.copy(m.thrustDir).applyQuaternion(_quat).normalize();
-            _wThrustPos.copy(m.thrustPos).applyQuaternion(_quat).add(_pos);
-            _wTorqueDir.copy(m.torqueDir).applyQuaternion(_quat).normalize();
-            m.worldThrustDir.copy(_wThrustDir);
-            m.worldThrustPos.copy(_wThrustPos);
-            m.worldTorqueDir.copy(_wTorqueDir);
-            m.finalThrottle = mainThrottle;
-            m.setThrottle?.(mainThrottle);
-            if (thrustN > 1e-4) {
-                m.thrustImpulse.copy(_wThrustDir).multiplyScalar(thrustN * dt);
-                m.torqueImpulse.copy(_wTorqueDir).multiplyScalar(reactMag * dt);
-                body.applyImpulseAtPoint(m.thrustImpulse, m.worldThrustPos, false);
-                body.applyTorqueImpulse(m.torqueImpulse, false);
-            } else {
-                m.thrustImpulse.set(0, 0, 0);
-                m.torqueImpulse.set(0, 0, 0);
-            }
-        }
-
-        _cyclicTorqueLocal.set(
-            clamp((pitchIn * 1.8 - _angVelLocal.x) * 4.5 * IxEff, -IxEff * 8, IxEff * 8),
-            0,
-            clamp((rollIn * 2.2 - _angVelLocal.z) * 4.5 * IzEff, -IzEff * 10, IzEff * 10),
-        );
-        _cyclicTorqueWorld.copy(_cyclicTorqueLocal).applyQuaternion(_quat).multiplyScalar(dt);
-        if (_cyclicTorqueWorld.lengthSq() > 1e-10) body.applyTorqueImpulse(_cyclicTorqueWorld, false);
-
-        applyTailAntiTorque(body, config, state, IyEff, yawIn, _angVelLocal.y, mainShaftTorqueY, dt, _trimAcc);
-        return;
-    }
-
-    // 1g atmospheric flight: ground-skid latch & collective hover/climb
+    // Ground-skid latch and collective hover/climb.
     const vertVel = _linVel.dot(_up);
     if (collectiveIn > 0.02) {
         state.airborne = true;
@@ -371,16 +298,11 @@ export function stepHeliControl({
         return;
     }
 
-    // 1. Collective lift with bank/pitch 1/cos(tilt) compensation
-    const weight = totalMass * gravityMag;
-    const cosTilt = clamp(_bodyY.dot(_up), 0.48, 1.0);
-    const targetVertVel =
-        collectiveIn >= 0
-            ? collectiveIn * config.maxVertSpeed
-            : collectiveIn * config.maxVertSpeed * config.descentSpeedScale;
-    const vertAccCmd = clamp((targetVertVel - vertVel) * config.VERT_VEL_P, -gravityMag * 0.85, gravityMag * 1.45);
-    const desiredLiftN = Math.max(0, (weight + totalMass * vertAccCmd) / cosTilt);
-    const rawCollective = clamp(desiredLiftN / sumMainMaxThrust, 0.05, 1.0);
+    // 1. Compensate weight and track vertical speed, limited by available rotor thrust.
+    const targetVertVel = collectiveIn * config.maxVertSpeed * (collectiveIn < 0 ? config.descentSpeedScale : 1);
+    const liftAcc = Math.max(0, gravityMag + (targetVertVel - vertVel) * config.VERT_VEL_P);
+    const verticalCapacity = sumMainMaxThrust * _bodyY.dot(_up);
+    const rawCollective = verticalCapacity > 0 ? Math.min(1, totalMass * liftAcc / verticalCapacity) : 0;
     const spoolAlpha = 1 - Math.exp(-Math.max(1, config.spoolRate) * dt);
     state.collective += (rawCollective - state.collective) * spoolAlpha;
     const mainThrottle = state.collective;
@@ -433,13 +355,11 @@ export function stepHeliControl({
     }
 
     // 5. Swashplate cyclic pitch/roll + feed-forward translating-tendency cancellation
-    _worldLeft.copy(_bodyX).projectOnPlane(_up);
-    if (_worldLeft.lengthSq() < 1e-6) _worldLeft.set(1, 0, 0);
-    else _worldLeft.normalize();
-
-    _worldFwd.copy(_bodyZ).projectOnPlane(_up);
-    if (_worldFwd.lengthSq() < 1e-6) _worldFwd.set(0, 0, 1);
-    else _worldFwd.normalize();
+    // Build an orthonormal tangent frame even when the nose points along up.
+    _worldLeft.crossVectors(_up, _bodyZ);
+    if (_worldLeft.lengthSq() < 1e-12) _worldLeft.copy(_bodyX).projectOnPlane(_up);
+    _worldLeft.normalize();
+    _worldFwd.crossVectors(_worldLeft, _up);
 
     _horizVel.copy(_linVel).addScaledVector(_up, -vertVel);
     _targetHorizVel
@@ -448,14 +368,16 @@ export function stepHeliControl({
         .addScaledVector(_worldLeft, -rollIn * config.maxHorizSpeed);
 
     const maxTilt = clamp(config.maxTiltAngle, 0.1, 1.0);
-    const maxHorizAcc = gravityMag * Math.tan(maxTilt);
+    const verticalAcc = Math.min(liftAcc, sumMainMaxThrust / totalMass);
+    const maxHorizAcc = verticalAcc * Math.tan(maxTilt);
     _horizAcc
         .subVectors(_targetHorizVel, _horizVel)
         .multiplyScalar(config.HORIZ_VEL_P)
         .add(_trimAcc.projectOnPlane(_up))
         .clampLength(0, maxHorizAcc);
 
-    _targetUp.copy(_up).multiplyScalar(gravityMag).add(_horizAcc).normalize();
+    _targetUp.copy(_up);
+    if (verticalAcc > 0) _targetUp.multiplyScalar(verticalAcc).add(_horizAcc).normalize();
     _tiltErrWorld.crossVectors(_bodyY, _targetUp);
     if (_bodyY.dot(_targetUp) < 0) {
         if (_tiltErrWorld.lengthSq() > 1e-6) _tiltErrWorld.normalize();

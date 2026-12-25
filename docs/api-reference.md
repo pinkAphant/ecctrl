@@ -1,42 +1,44 @@
-# Ecctrl API and Configuration Guide
+# @pinkaphant/ecctrl API and configuration guide
 
-This guide documents the public Ecctrl API, exported types, default values, and runtime data available through refs and stores.
+**`@pinkaphant/ecctrl@2.0.4-beta.24`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [beta.24 vehicle input](../readme.md#beta24-vehicle-input), and release controls synchronously with `resetMovement()`.
 
-The README is the high-level introduction. This file is the reference document for configuration and integration.
+For possession changes, see [controller handoff](#controller-handoff). For held controls, see [driving input without Drei](#driving-input-without-drei).
+
+See the [README](../readme.md) for setup and the [changelog](../CHANGELOG.md) for version history.
 
 ## Import Paths
 
 Ecctrl is split into subpath exports so you can import only the systems you use.
 
 ```ts
-import { Ecctrl } from "ecctrl";
-import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "ecctrl/vehicle";
-import { Joystick, VirtualButton } from "ecctrl/input";
-import { EcctrlAnimationStateController } from "ecctrl/animation";
-import { useCustomGravity } from "ecctrl/gravity";
-import { EcctrlCameraControls } from "ecctrl/camera";
-import { TimeControl } from "ecctrl/time";
-import { bakeCurveLUT, evaluateCurveLUT } from "ecctrl/curves";
-import { CurveEditorPlugin } from "ecctrl/leva";
+import { Ecctrl } from "@pinkaphant/ecctrl";
+import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "@pinkaphant/ecctrl/vehicle";
+import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
+import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl/animation";
+import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
+import { EcctrlCameraControls } from "@pinkaphant/ecctrl/camera";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
+import { bakeCurveLUT, evaluateCurveLUT } from "@pinkaphant/ecctrl/curves";
+import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 ```
 
-`ecctrl/all` re-exports every public subpath and is useful for examples or prototypes.
+`@pinkaphant/ecctrl/all` re-exports every public subpath and is useful for examples or prototypes.
 
 ## Package Exports
 
 | Path | Main exports |
 | --- | --- |
-| `ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
-| `ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle/wheel/propeller types |
-| `ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, gamepad polling helpers, `useInputStore` |
-| `ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
-| `ecctrl/gravity` | `useCustomGravity` |
-| `ecctrl/camera` | `EcctrlCameraControls` |
-| `ecctrl/time` | `TimeControl` |
-| `ecctrl/curves` | `bakeCurveLUT`, `evaluateCurveLUT`, curve types |
-| `ecctrl/leva` | `CurveEditorPlugin`, Leva curve editor types |
-| `ecctrl/utils` | Shared utility exports |
-| `ecctrl/all` | All public exports |
+| `@pinkaphant/ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
+| `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle, wheel and propeller types, water, helicopter and fixed-wing helpers |
+| `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore` |
+| `@pinkaphant/ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
+| `@pinkaphant/ecctrl/gravity` | `useCustomGravity` |
+| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls` |
+| `@pinkaphant/ecctrl/time` | `TimeControl` |
+| `@pinkaphant/ecctrl/curves` | `bakeCurveLUT`, `evaluateCurveLUT`, curve types |
+| `@pinkaphant/ecctrl/leva` | `CurveEditorPlugin`, Leva curve editor types |
+| `@pinkaphant/ecctrl/utils` | Shared utility exports |
+| `@pinkaphant/ecctrl/all` | All public exports |
 
 ## Common Notes
 
@@ -44,7 +46,7 @@ import { CurveEditorPlugin } from "ecctrl/leva";
 - `Ecctrl` and `EcctrlVehicle` extend Rapier `RigidBodyProps`, so you can pass normal rigid body props such as `position`, `rotation`, `canSleep`, `density`, `gravityScale`, and `userData`.
 - Default controller values are tuned for the default Rapier density/mass scale, roughly `density={1}`. If you use much heavier bodies, such as the demo's `density={200}`, suspension, damping, engine power, braking torque, and thrust values need to be scaled up accordingly.
 - `ShapeCastWheel` and `ThrustPropeller` accept their underlying R3F `group` props through intersection types.
-- `JoystickProps` and `VirtualButtonProps` extend DOM attributes for typing compatibility, but the current components only consume the documented `id`, `label`, and style props.
+- Render `Joystick` and `VirtualButton` in the DOM outside the Fiber Canvas. Their Zustand stores are shared across canvases in the same module instance. Give each control a distinct store ID and route its input to the active controller.
 - Many handle values are live objects stored in refs. For example, `currPos` is a `THREE.Vector3` object that updates over time. Read it directly during `useFrame`; clone it if you need a persistent snapshot.
 - `readonly` runtime data is intended for reading. Use setter functions such as `setMovement`, `setTarget`, and `setGear` for control.
 
@@ -53,7 +55,7 @@ import { CurveEditorPlugin } from "ecctrl/leva";
 Import:
 
 ```ts
-import { Ecctrl, type EcctrlHandle, type EcctrlProps } from "ecctrl";
+import { Ecctrl, type EcctrlHandle, type EcctrlProps } from "@pinkaphant/ecctrl";
 ```
 
 Basic usage:
@@ -239,7 +241,7 @@ import {
   type CarConfigType,
   type DroneConfigType,
   type VehicleInput,
-} from "ecctrl/vehicle";
+} from "@pinkaphant/ecctrl/vehicle";
 ```
 
 `EcctrlVehicle` is the parent controller for wheels and propellers. `ShapeCastWheel` and `ThrustPropeller` register with the nearest vehicle context at runtime.
@@ -255,11 +257,18 @@ Vehicle defaults also assume default-density bodies. Heavy example vehicles use 
 | `children` | `ReactNode` | `undefined` | Collider, visual model, wheels, propellers, or other children. |
 | `enable` | `boolean` | `true` | Runs the vehicle update loop when true. Set false to skip the whole vehicle algorithm. |
 | `carConfig` | `Partial<CarConfigType>` | `{}` | Car/wheel control config merged with defaults. |
-| `droneConfig` | `Partial<DroneConfigType>` | `{}` | Drone/propeller control config merged with defaults. |
+| `droneConfig` | `Partial<DroneConfigType>` | `{}` | Drone and propeller control settings. |
+| `waterConfig` | `Partial<WaterConfigType>` | `undefined` | Select water propulsion. Supply immersion with `setWaterState`. |
+| `heliConfig` | `Partial<HeliConfigType>` | `undefined` | Select helicopter control. |
+| `flightConfig` | `Partial<FlightConfigType>` | `undefined` | Select fixed-wing control. |
 | `enableCustomGravity` | `boolean` | `false` | Uses `useCustomGravity` for this vehicle. |
 | `gravityDirLerpSpeed` | `number` | `6` | Smooth speed for gravity direction/up-axis changes. |
 
 ### VehicleInput
+
+`setMovement` merges a partial command into the current input. Omitted fields retain their values. Send explicit `false` for released buttons and `{ x: 0, y: 0 }` for centered sticks. A supplied stick is copied into the existing object. The handle exposes a live read-only view.
+
+Water, helicopter, velocity-mode drone and fixed-wing control combine digital buttons with `joystickL.y` in `[-1, 1]` via `resolveThrottleCommand(input)`. Call `handle.resetMovement()` to clear all held directions, buttons, sticks and retained fixed-wing throttle.
 
 ```ts
 export type VehicleInput = {
@@ -268,6 +277,7 @@ export type VehicleInput = {
   steerLeft?: boolean;
   steerRight?: boolean;
   brake?: boolean;
+  boost?: boolean;
 
   throttleUp?: boolean;
   throttleDown?: boolean;
@@ -283,16 +293,16 @@ export type VehicleInput = {
 };
 ```
 
-Car input:
+#### Wheel input
 
 | Field | Meaning |
 | --- | --- |
-| `forward` / `backward` | Drive demand. |
+| `forward` / `backward` | Wheel drive demand is forward minus backward. Map analog triggers to these booleans for wheels. The car controller does not read `boost` for drive torque. |
 | `steerLeft` / `steerRight` | Steering demand. |
 | `brake` | Brake demand. |
 | `joystickL.x` | Steering input. In car control it is subtracted from the digital steer value. |
 
-Drone input:
+#### Drone input
 
 | Field | Meaning |
 | --- | --- |
@@ -302,6 +312,19 @@ Drone input:
 | `rollLeft` / `rollRight` | Lateral roll input. |
 | `joystickL` | Vertical and yaw analog input. |
 | `joystickR` | Pitch and roll analog input. |
+
+### Propulsion modes
+
+Wheel control runs for registered wheels independently of the propulsion mode. The first matching propulsion branch runs in the order below. Passing an empty config object selects its branch.
+
+| Mode | Selection | Inputs and state |
+| --- | --- | --- |
+| Water | `waterConfig` | Signed command in `[-1, 1]` from `forward` / `backward` (or `throttleUp` / `throttleDown`) plus `joystickL.y`. Supply hull and nozzle immersion each update. |
+| Helicopter | `heliConfig` or `droneConfig.controlMode` set to `"HELI"` | Signed collective command from `throttleUp` / `throttleDown` plus `joystickL.y`. Boost can drive auxiliary rotors. |
+| Fixed wing | `flightConfig` or `droneConfig.controlMode` set to `"FLIGHT"` | Engine throttle slew rate from `throttleUp` / `throttleDown` (or `forward` / `backward`) plus `joystickL.y`, stored in `flightState.throttle` and held when centered. |
+| Drone | Otherwise, with propellers | Velocity input or position and heading targets according to `droneConfig.controlMode`. |
+
+The vehicle entry point exports `DEFAULT_WATER_CONFIG`, `DEFAULT_HELI_CONFIG` and `DEFAULT_FLIGHT_CONFIG`. It also exports the matching config and state types. For a custom solver, see `stepHeliControl`, `stepFlightControl` and `waterThrottle`. A mounted vehicle already runs the selected controller.
 
 ### CarConfigType
 
@@ -337,7 +360,7 @@ Defaults:
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `controlMode` | `"VELOCITY" \| "POSITION"` | `"VELOCITY"` | Drone control mode. |
+| `controlMode` | `"VELOCITY" \| "POSITION" \| "HELI" \| "FLIGHT"` | `"VELOCITY"` | See propulsion modes above. |
 | `maxYawRate` | `number` | `2` | Max yaw target rate. |
 | `maxHorizSpeed` | `number` | `30` | Max horizontal speed target. |
 | `maxVertSpeed` | `number` | `8` | Max vertical speed target. |
@@ -377,14 +400,32 @@ Defaults:
 | `gearIndex` | `number` | Current gear index. |
 | `driveRatio` | `number` | Current effective drive ratio. |
 | `engineRPM` | `number` | Current estimated engine RPM. |
+| `waterState` | `Readonly<WaterState>` | Hull immersion, default nozzle immersion and optional immersion by propeller name. |
+| `heliState` | `Readonly<HeliState>` | Airborne flag, collective and tail throttle. |
+| `flightState` | `Readonly<FlightState>` | Throttle, angle of attack, sideslip, airspeed and lift force. |
 
 Methods:
 
 | Method | Signature | Description |
 | --- | --- | --- |
-| `setMovement` | `(state: VehicleInput) => void` | Partially updates vehicle input. |
+| `setMovement` | `(state: VehicleInput) => void` | Merge the supplied input fields. |
+| `resetMovement` | `() => void` | Synchronously clear movement and registered wheel and propeller commands. See controller handoff below. |
+| `setWaterState` | `(state: WaterState) => void` | Supply `submergedFraction`, optional `nozzleSubmerged` and optional `nozzleSubmergedByName`. Hull and default nozzle fractions are clamped to [0, 1]. |
 | `setTarget` | `(pos?: THREE.Vector3, dir?: THREE.Vector3) => void` | Updates position-mode target position and/or heading. |
 | `setGear` | `(gearIndex: number) => void` | Sets manual gear index. Index is clamped to the available gear range. |
+
+### Controller handoff
+
+Call `resetMovement()` on the outgoing handle while it is still available. Clear application-owned commands and reset a different incoming handle before writing its first command. Repeat on a seat or control mapping change even when the handle stays the same. Put the transition before sampling the next command and before any manual physics step.
+
+- The character reset clears directions, jump, run and the stick.
+- The vehicle reset clears every button and centers both sticks. It immediately sends zero drive, brake and steering demand to registered wheels, clears propeller throttle, resets helicopter airborne, collective and tail state and clears retained fixed-wing throttle.
+- Holding `brake` alone on an already sleeping car or idle boat keeps it asleep without waking or popping the chassis. Reset releases the brake and preserves body velocity, wheel momentum, gear, position targets and water state.
+- The app owns physical key, gamepad and touch state. A held key can generate a fresh command on the next sample. During a door animation, suspend movement sampling until the new controller may drive.
+
+### Reading wheel state
+
+Read `vehicle.current?.input` for the current command. The vehicle maps commands to wheel demands in its Fiber callback. The wheel publishes `wheel.current.driveTorque` as a sample during its own update. Use this telemetry for display and effects. Use the controller methods above for input and handoff. The vehicle owns the internal demand setters.
 
 ### WheelsInfoType And PropellersInfoType
 
@@ -404,7 +445,7 @@ import {
   ShapeCastWheel,
   type ShapeCastWheelProps,
   type WheelInfoType,
-} from "ecctrl/vehicle";
+} from "@pinkaphant/ecctrl/vehicle";
 ```
 
 `ShapeCastWheel` must be rendered inside `EcctrlVehicle`. The forwarded ref is a `THREE.Group`.
@@ -507,7 +548,7 @@ Wheel suspension defaults target default-density vehicle bodies. For heavier veh
 | `effInertia` | `number` | Effective wheel inertia. |
 | `supPos` | `THREE.Vector3` | Suspension support point used by vehicle impulse application. |
 | `steerAngle` | `number` | Current steering angle. |
-| `driveTorque` | `number` | Current drive torque. |
+| `driveTorque` | `number` | Last published drive torque. See [reading wheel state](#reading-wheel-state). |
 | `brakeTorque` | `number` | Current brake torque. |
 | `wheelLinVel` | `number` | Wheel linear speed derived from angular velocity and radius. |
 | `wheelAngVel` | `number` | Wheel angular velocity. |
@@ -552,7 +593,7 @@ import {
   ThrustPropeller,
   type ThrustPropellerProps,
   type PropellerInfoType,
-} from "ecctrl/vehicle";
+} from "@pinkaphant/ecctrl/vehicle";
 ```
 
 `ThrustPropeller` must be rendered inside `EcctrlVehicle`. The forwarded ref is a `THREE.Group`.
@@ -570,6 +611,7 @@ Propeller thrust defaults target light/default-density bodies. Heavy drones need
 | `enable` | `boolean` | `true` | Skips propeller update when false. |
 | `name` | `string` | `""` | Optional user label copied into `PropellerInfoType`. |
 | `maxThrust` | `number` | `500` | Max thrust force potential. |
+| `boostMultiplier` | `number` | `1` | Thrust multiplier for controllers supporting boost. |
 | `torqueRatio` | `number` | `0.6` | Reaction torque strength relative to thrust. |
 | `invertThrust` | `boolean` | `false` | Inverts thrust direction. |
 | `invertTorque` | `boolean` | `false` | Inverts reaction torque direction. |
@@ -615,7 +657,7 @@ Propeller thrust defaults target light/default-density bodies. Heavy drones need
 Import:
 
 ```ts
-import { useCustomGravity, type CustomGravityState } from "ecctrl/gravity";
+import { useCustomGravity, type CustomGravityState } from "@pinkaphant/ecctrl/gravity";
 ```
 
 ### CustomGravityState
@@ -656,7 +698,7 @@ Import:
 import {
   EcctrlCameraControls,
   type EcctrlCameraControlsHandle,
-} from "ecctrl/camera";
+} from "@pinkaphant/ecctrl/camera";
 ```
 
 `EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps`.
@@ -672,10 +714,14 @@ Additional handle method:
 Import:
 
 ```ts
-import { TimeControl, type TimeControlProps } from "ecctrl/time";
+import { TimeControl, type TimeControlProps } from "@pinkaphant/ecctrl/time";
 ```
 
-The Ecctrl controllers apply impulses once per rendered frame, so physics must step once per frame: set `timeStep="vary"` on `<Physics>`. `TimeControl` is optional. Use it with `<Physics paused timeStep="vary">` when you want pause or slow motion.
+Use `timeStep="vary"` with the frame-based controllers. Choose one owner for the Rapier step.
+
+- For automatic stepping, use `<Physics timeStep="vary">`.
+- For pause or slow motion, use `<Physics paused timeStep="vary">` and mount one `TimeControl` inside it.
+- For an application-owned step, keep `Physics` paused and get `step` from `useRapier()` at the top of the component, then call `step(dt)` in `useFrame`. Omit `TimeControl` in this configuration.
 
 ```tsx
 const timeScale = useRef(1);
@@ -707,10 +753,7 @@ import {
   VirtualButton,
   useJoystickStore,
   useButtonStore,
-  createGamepadSnapshot,
-  pollStandardGamepad,
-  useInputStore,
-} from "ecctrl/input";
+} from "@pinkaphant/ecctrl/input";
 ```
 
 ### Joystick
@@ -720,6 +763,11 @@ import {
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | `"default"` in store | Store id for this joystick. |
+| `floating` | `boolean` | `false` | Center the stick at pointer down. |
+| `axis` | `"both" \| "x" \| "y"` | `"both"` | Restrict motion to one axis if needed. |
+| `sprintLockRatio` | `number` | `undefined` | Threshold for sprint lock. |
+| `onSprintLockChange` | `(locked: boolean) => void` | `undefined` | Receive changes in lock state. |
+| `onMove` | `(x: number, y: number, sprintLocked: boolean) => void` | `undefined` | Receive stick values including release. |
 | `joystickMaxRadius` | `number` | `50` | Max knob movement radius in pixels. |
 | `joystickWrapperStyle` | `React.CSSProperties` | fixed 200x200 circle area | Overrides wrapper style. |
 | `joystickBaseStyle` | `React.CSSProperties` | 100x100 circular base | Overrides base style. |
@@ -750,7 +798,13 @@ Joystick output is normalized to roughly `[-1, 1]`.
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | required | Button id used in `useButtonStore`. |
-| `label` | `string` | `undefined` | Text displayed on the button cap. |
+| `label` | `React.ReactNode` | `undefined` | Content displayed on the button cap. |
+| `mode` | `"hold" \| "toggle"` | `"hold"` | Hold until release or toggle on each press. |
+| `pressScale` | `number` | `1.3` | Active cap scale. |
+| `activeOpacity` | `number` | `0.5` | Active cap opacity. |
+| `activeCapStyle` | `React.CSSProperties` | `undefined` | Style overrides for the active cap. |
+| `onDragDelta` | `(dx, dy, event) => void` | `undefined` | Pointer deltas while held. |
+| `onActiveChange` | `(active: boolean) => void` | `undefined` | Receive button state changes. |
 | `buttonWrapperStyle` | `React.CSSProperties` | fixed 60x60 circular area | Overrides wrapper style. |
 | `buttonCapStyle` | `React.CSSProperties` | 45x45 circular cap | Overrides cap style. |
 
@@ -764,44 +818,6 @@ export interface ButtonStoreState {
 }
 ```
 
-### Gamepad
-
-`pollStandardGamepad(snapshot, options?)` is a zero-allocation per-frame W3C Standard Gamepad reader. It writes into a reusable `StandardGamepadSnapshot` created by `createGamepadSnapshot()`.
-
-| Snapshot field | Description |
-| --- | --- |
-| `connected`, `index`, `id`, `mapping` | Selected controller info. |
-| `leftStick`, `rightStick` | Deadzoned sticks in Ecctrl coordinates (`+X` right, `+Y` forward/up). |
-| `rawLeftStick`, `rawRightStick` | Undeadzoned sticks with W3C `axes[1]` / `axes[3]` negated. |
-| `lt`, `rt` | Analog triggers `[0, 1]`. |
-| `throttle` | Net continuous throttle `rt - lt` in `[-1, 1]`. |
-| `buttonsDown`, `buttonsPressed`, `buttonsReleased` | 17-bit masks (bits 0..16) for held / newly pressed / newly released buttons. |
-| `woke` | True when any button, raw stick, or trigger passes `wakeThreshold`. |
-
-`PollGamepadOptions`: `deadzone` (`0.12`), `exponent` (`1.3`), `triggerThreshold` (`0.45`), `wakeThreshold` (`0.22`), `preferredIndex`, `getGamepads`. Defaults read `navigator.getGamepads()`.
-
-`applyRadialDeadzone(rawX, rawY, deadzone?, exponent?, out?)` applies the scaled radial deadzone with a power response curve; pass `out` to avoid allocations.
-
-Button helpers: `isXboxButtonDown`, `isXboxButtonPressed`, `isXboxButtonReleased`, `firstPressedXboxButton`. Metadata: `INDEX_TO_XBOX_BUTTON`, `XBOX_BUTTON_INDEX`, `XBOX_BUTTON_META`.
-
-### Input Store
-
-`useInputStore` holds the active modality, gamepad status, tuning, and rebindable actions.
-
-```ts
-export interface InputTuning {
-  readonly deadzone: number;
-  readonly deadzoneExponent: number;
-  readonly lookSensitivity: number;
-  readonly invertY: boolean;
-  readonly touchVehicleMode: "split" | "stick" | "slider";
-}
-```
-
-`DEFAULT_INPUT_TUNING` sets `deadzone: 0.12`, `deadzoneExponent: 1.3`, `lookSensitivity: 1`, `invertY: false`, `touchVehicleMode: "split"`. `DEFAULT_INPUT_BINDINGS` provides `foot.*`, `vehicle.*`, `flight.*`, and `hud.*` actions, each with `{ kbm, xbox }` tokens.
-
-Store methods: `setModality`, `setGamepadStatus`, `setTuning`, `registerBindings`, `setBinding`, `swapBinding`, `findConflict`, `resetBindings`, `saveToStorage`, `loadFromStorage`. Persistence uses `localStorage` key `ecctrl:input-config:v1` and validates loaded values before applying them.
-
 ## Animation State
 
 Import:
@@ -814,7 +830,7 @@ import {
   type EcctrlAnimationState,
   type EcctrlAnimationStateContext,
   type EcctrlAnimationStateResolver,
-} from "ecctrl/animation";
+} from "@pinkaphant/ecctrl/animation";
 ```
 
 ### EcctrlAnimationState
@@ -891,7 +907,7 @@ import {
   type CurvePoint,
   type CurveData,
   type CurveLUT,
-} from "ecctrl/curves";
+} from "@pinkaphant/ecctrl/curves";
 ```
 
 ### Types
@@ -945,7 +961,7 @@ import {
   CurveEditorPlugin,
   type CurveInput,
   type CurveSettings,
-} from "ecctrl/leva";
+} from "@pinkaphant/ecctrl/leva";
 ```
 
 `CurveEditorPlugin` is optional and requires `leva`.
@@ -1049,24 +1065,26 @@ useFrame(() => {
 
 ### Driving Input Without Drei
 
-```tsx
-useFrame(() => {
-  ecctrl.current?.setMovement({
-    forward: input.forward,
-    leftward: input.left,
-    rightward: input.right,
-    jump: input.jump,
-  });
+Run this callback inside the Canvas. Read the current handle and a reusable command object from refs. Update only the possessed controller. The negative priority here samples before default-priority consumers and leaves rendering to Fiber. If the app manually steps Rapier, schedule that step after input.
 
-  vehicle.current?.setMovement({
-    forward: input.drive,
-    steerLeft: input.left,
-    steerRight: input.right,
-    brake: input.brake,
-  });
-});
+```tsx
+import { useFrame } from "@react-three/fiber";
+import type { RefObject } from "react";
+import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
+
+export function Drive({ vehicle, commands }: {
+  vehicle: RefObject<EcctrlVehicleHandle | null>;
+  commands: RefObject<VehicleInput>;
+}) {
+  useFrame(() => {
+    vehicle.current?.setMovement(commands.current);
+  }, -2);
+  return null;
+}
 ```
+
+Update the fields in `commands.current` when the input source changes. For example, releasing drive requires `forward = false`. Clear commands when ownership changes as described in [controller handoff](#controller-handoff).
 
 ## Version Notes
 
-This document targets `ecctrl@2.0.0`.
+This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.24` at `@pinkaphant/ecctrl/docs/api-reference.md`.

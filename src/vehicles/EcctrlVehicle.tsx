@@ -15,15 +15,17 @@ import { useCustomGravity } from "../gravity/useCustomGravity";
 import { createSlerpVec3 } from "../shared/Math";
 import type { ForwardRefComponent } from "../shared/types";
 import { bakeCurveLUT, type CurveData } from "../curves/CurveLUT";
+import { buttonKeys, hasCarWakeInput, inputAxis, releasedButtons, resolveThrottleCommand } from "./input";
 import type { ReadonlyVehicleInput, VehicleInput } from "./types";
 import type { DriveWheelConfigType, SteerWheelConfigType, WheelInfoType } from "./components/ShapeCastWheel";
 import type { PropellerInfoType } from "./components/ThrustPropeller";
 import {
     DEFAULT_WATER_CONFIG,
-    resolveThrottleCommand,
+    hasWaterWakeInput,
     submersionGate,
     surfacePaddleFactor,
-    waterThrottle,
+    waterDriveDemand,
+    waterGainFromGate,
     waterYawError,
     type WaterConfigType,
     type WaterState,
@@ -31,6 +33,7 @@ import {
 import {
     DEFAULT_HELI_CONFIG,
     createHeliState,
+    hasHeliWakeInput,
     stepHeliControl,
     type HeliConfigType,
     type HeliState,
@@ -38,6 +41,7 @@ import {
 import {
     DEFAULT_FLIGHT_CONFIG,
     createFlightState,
+    hasFlightInput,
     stepFlightControl,
     type FlightConfigType,
     type FlightState,
@@ -45,15 +49,15 @@ import {
 
 type TransmissionMode = "auto" | "manual"
 
-const hasVehicleInput = (input: VehicleInput) =>
-    Boolean(
-        input.forward || input.backward || input.steerLeft || input.steerRight || input.brake || input.boost ||
-        (input.throttle !== undefined && Math.abs(input.throttle) > 1e-4) ||
-        input.throttleUp || input.throttleDown || input.yawLeft || input.yawRight ||
-        input.pitchForward || input.pitchBackward || input.rollLeft || input.rollRight ||
-        Math.abs(input.joystickL?.x ?? 0) > 1e-4 || Math.abs(input.joystickL?.y ?? 0) > 1e-4 ||
-        Math.abs(input.joystickR?.x ?? 0) > 1e-4 || Math.abs(input.joystickR?.y ?? 0) > 1e-4
-    )
+function shouldWakeCar(input: VehicleInput, wheels: WheelsInfoType): boolean {
+    if (wheels.size === 0) return false
+    if (hasCarWakeInput(input)) return true
+    for (const wheel of wheels.values()) {
+        const w = wheel.current
+        if (w.enable !== false && w.rayHit && w.isOnPlatform) return true
+    }
+    return false
+}
 
 const DEFAULT_CAR_CONFIG = {
     controlMode: "VELOCITY", // "VELOCITY"|"POSITION"
@@ -160,13 +164,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      */
     const carControlConfig = useMemo(() => ({ ...DEFAULT_CAR_CONFIG, ...carConfig }), [carConfig])
     const droneControlConfig = useMemo(() => ({ ...DEFAULT_DRONE_CONFIG, ...droneConfig }), [droneConfig])
-
-    /**
-     * Water, helicopter & fixed-wing flight controller presets
-     */
     const isWaterVehicle = waterConfig !== undefined
     const isHeliVehicle = heliConfig !== undefined || droneControlConfig.controlMode === "HELI"
-    const isFlightVehicle = flightConfig !== undefined || droneControlConfig.controlMode === "FLIGHT"
     const heliControlConfig = useMemo(() => ({
         ...DEFAULT_HELI_CONFIG,
         ...(droneControlConfig.controlMode === "HELI" ? {
@@ -184,6 +183,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         ...heliConfig,
     }), [droneControlConfig, heliConfig])
     const heliState = useRef<HeliState>(createHeliState())
+    const isFlightVehicle = flightConfig !== undefined || droneControlConfig.controlMode === "FLIGHT"
     const flightControlConfig = useMemo(() => ({ ...DEFAULT_FLIGHT_CONFIG, ...flightConfig }), [flightConfig])
     const flightState = useRef<FlightState>(createFlightState())
     const waterControlConfig = useMemo(() => ({ ...DEFAULT_WATER_CONFIG, ...waterConfig }), [waterConfig])
@@ -267,6 +267,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     // Position based preset
     const targetPosition = useRef<THREE.Vector3>(new THREE.Vector3());
     const targetHeading = useRef<THREE.Vector3>(new THREE.Vector3());
+    const lastTargetPosition = useRef(new THREE.Vector3())
+    const lastTargetHeading = useRef(new THREE.Vector3())
+    const wasPositionControl = useRef(false)
     const targetFwd = useRef<THREE.Vector3>(new THREE.Vector3())
     const currentFwd = useRef<THREE.Vector3>(new THREE.Vector3())
     const posError = useRef<THREE.Vector3>(new THREE.Vector3())
@@ -298,25 +301,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
      * User controls setup
      */
     // Input state preset
-    const movementState = useRef<VehicleInput>({
-        // Car preset
-        forward: false,
-        backward: false,
-        steerLeft: false,
-        steerRight: false,
-        brake: false,
-        throttle: undefined,
-        boost: false,
-        // Drone preset
-        throttleUp: false,
-        throttleDown: false,
-        yawLeft: false,
-        yawRight: false,
-        pitchForward: false,
-        pitchBackward: false,
-        rollLeft: false,
-        rollRight: false,
-        // Joystick preset
+    const movementState = useRef<Required<VehicleInput>>({
+        ...releasedButtons,
         joystickL: { x: 0, y: 0 },
         joystickR: { x: 0, y: 0 },
     })
@@ -334,28 +320,17 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const vehicleYAxis = useRef<THREE.Vector3>(new THREE.Vector3())
     const vehicleZAxis = useRef<THREE.Vector3>(new THREE.Vector3())
     const setMovement = useCallback((movement: VehicleInput) => {
-        if (movement.forward !== undefined) movementState.current.forward = movement.forward;
-        if (movement.backward !== undefined) movementState.current.backward = movement.backward;
-        if (movement.steerLeft !== undefined) movementState.current.steerLeft = movement.steerLeft;
-        if (movement.steerRight !== undefined) movementState.current.steerRight = movement.steerRight;
-        if (movement.brake !== undefined) movementState.current.brake = movement.brake;
-        if ("throttle" in movement) movementState.current.throttle = movement.throttle;
-        if (movement.boost !== undefined) movementState.current.boost = movement.boost;
-        if (movement.throttleUp !== undefined) movementState.current.throttleUp = movement.throttleUp
-        if (movement.throttleDown !== undefined) movementState.current.throttleDown = movement.throttleDown
-        if (movement.yawLeft !== undefined) movementState.current.yawLeft = movement.yawLeft
-        if (movement.yawRight !== undefined) movementState.current.yawRight = movement.yawRight
-        if (movement.pitchForward !== undefined) movementState.current.pitchForward = movement.pitchForward
-        if (movement.pitchBackward !== undefined) movementState.current.pitchBackward = movement.pitchBackward
-        if (movement.rollLeft !== undefined) movementState.current.rollLeft = movement.rollLeft
-        if (movement.rollRight !== undefined) movementState.current.rollRight = movement.rollRight
+        const input = movementState.current
+        for (const key of buttonKeys) {
+            if (movement[key] !== undefined) input[key] = movement[key]
+        }
         if (movement.joystickL) {
-            movementState.current.joystickL!.x = movement.joystickL.x
-            movementState.current.joystickL!.y = movement.joystickL.y
+            input.joystickL.x = movement.joystickL.x
+            input.joystickL.y = movement.joystickL.y
         }
         if (movement.joystickR) {
-            movementState.current.joystickR!.x = movement.joystickR.x
-            movementState.current.joystickR!.y = movement.joystickR.y
+            input.joystickR.x = movement.joystickR.x
+            input.joystickR.y = movement.joystickR.y
         }
     }, [])
     const setTarget = useCallback((pos?: THREE.Vector3, dir?: THREE.Vector3) => {
@@ -434,25 +409,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     const unregPropeller = useCallback((id: string) => propellersInfo.current.delete(id), [])
 
     const resetMovement = useCallback(() => {
-        movementState.current.forward = false
-        movementState.current.backward = false
-        movementState.current.steerLeft = false
-        movementState.current.steerRight = false
-        movementState.current.brake = false
-        movementState.current.throttle = undefined
-        movementState.current.boost = false
-        movementState.current.throttleUp = false
-        movementState.current.throttleDown = false
-        movementState.current.yawLeft = false
-        movementState.current.yawRight = false
-        movementState.current.pitchForward = false
-        movementState.current.pitchBackward = false
-        movementState.current.rollLeft = false
-        movementState.current.rollRight = false
-        movementState.current.joystickL!.x = 0
-        movementState.current.joystickL!.y = 0
-        movementState.current.joystickR!.x = 0
-        movementState.current.joystickR!.y = 0
+        const input = movementState.current
+        Object.assign(input, releasedButtons)
+        input.joystickL.x = input.joystickL.y = 0
+        input.joystickR.x = input.joystickR.y = 0
         wheelsInfo.current.forEach((wheel) => {
             wheel.current.setDriveDemand?.(0)
             wheel.current.setBrakeDemand?.(0)
@@ -466,6 +426,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         heliState.current.collective = 0
         heliState.current.tailThrottle = 0
         flightState.current.throttle = 0
+        flightState.current.aoaRad = 0
+        flightState.current.sideslipRad = 0
+        flightState.current.airspeed = 0
+        flightState.current.liftForceN = 0
     }, [])
 
     /**
@@ -634,30 +598,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     }, []);
 
     // Apply wheels final impulse
-    const applyWheelImpulse = useCallback((wheels: WheelsInfoType, body: RapierRigidBody, input: VehicleInput) => {
-        if (!body) return
-
-        // Wake up when the driver gives any input or a wheel stands on a moving platform.
-        // Wheels are frozen while asleep, so their spin no longer re-wakes the body.
-        if (body.isSleeping()) {
-            let shouldWake = hasVehicleInput(input)
-            if (!shouldWake) {
-                for (const wheel of wheels.values()) {
-                    const w = wheel.current
-                    if (w.rayHit && w.isOnPlatform) {
-                        shouldWake = true
-                        break
-                    }
-                }
-            }
-
-            if (!shouldWake) return
-            body.wakeUp()
-            // Custom gravity skipped this asleep frame, so apply no wheel impulse either (no bump on wake).
-            // World gravity is applied by Rapier on the next awake step, where this frame's impulse balances it.
-            if (enableCustomGravity) return
-        }
-
+    const applyWheelImpulse = useCallback((wheels: WheelsInfoType, body: RapierRigidBody) => {
         wheels.forEach((wheel) => {
             if (!wheel.current.rayHit) return
             // Apply suspension at the support point to avoid contact-patch jacking during steering.
@@ -665,7 +606,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             body.applyImpulseAtPoint(wheel.current.lngFricImp, wheel.current.rayHitPos, false)
             body.applyImpulseAtPoint(wheel.current.latFricImp, wheel.current.rayHitPos, false)
         })
-    }, [enableCustomGravity])
+    }, [])
 
     // Main car control application function
     const applyCarControl = useCallback((wheels: WheelsInfoType, body: RapierRigidBody, input: VehicleInput) => {
@@ -678,7 +619,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         velocityBasedCarControl(input, wheels)
 
         // Apply drive/brake/friction impulse from shape cast wheels
-        applyWheelImpulse(wheels, body, input)
+        applyWheelImpulse(wheels, body)
     }, [applyWheelImpulse, updateTransmission, velocityBasedCarControl])
 
     /**
@@ -777,10 +718,10 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     // Velocity based control logics
     const velocityBasedDroneControl = useCallback((input: VehicleInput, body: RapierRigidBody, weight: number, sumWorldLY: number) => {
         // Convert user input (-1 to 1)
-        const throttleIn = clamp((input.throttleUp ? 1 : 0) - (input.throttleDown ? 1 : 0) + (input.joystickL?.y ?? 0), -1, 1);
-        const yawIn = clamp((input.yawLeft ? 1 : 0) - (input.yawRight ? 1 : 0) - (input.joystickL?.x ?? 0), -1, 1);
-        const pitchIn = clamp((input.pitchForward ? 1 : 0) - (input.pitchBackward ? 1 : 0) + (input.joystickR?.y ?? 0), -1, 1);
-        const rollIn = clamp((input.rollRight ? 1 : 0) - (input.rollLeft ? 1 : 0) + (input.joystickR?.x ?? 0), -1, 1);
+        const throttleIn = inputAxis(input.throttleUp, input.throttleDown, input.joystickL?.y);
+        const yawIn = inputAxis(input.yawLeft, input.yawRight, -(input.joystickL?.x ?? 0));
+        const pitchIn = inputAxis(input.pitchForward, input.pitchBackward, input.joystickR?.y);
+        const rollIn = inputAxis(input.rollRight, input.rollLeft, input.joystickR?.x);
 
         // Find drone roll and pitch axis
         worldXAxis.current.copy(vehicleXAxis.current).projectOnPlane(upAxis.current).normalize()
@@ -835,26 +776,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         // Compute the max mix, so the drone won't lift/lower while yaw/roll/pitch
         const maxSafeMix = Math.min(1.0 - hoverThrottle.current, hoverThrottle.current);
 
-        // Wake up check: only wake up when the finalThrottle has changed
-        if (body.isSleeping()) {
-            let shouldWake = false
-            for (const propeller of propellers.values()) {
-                const info = propeller.current
-                if (info.enable === false) continue
-                const finalThrottle = computePropellerFinalThrottle(info, maxSafeMix)
-                if (Math.abs(finalThrottle - info.throttle) > 1e-4) {
-                    shouldWake = true
-                    break
-                }
-            }
-
-            if (!shouldWake) return false
-            body.wakeUp()
-            // Custom gravity skipped this asleep frame, so apply no thrust either (no bump on wake).
-            // World gravity is applied by Rapier on the next awake step, where this frame's impulse balances it.
-            if (enableCustomGravity) return false
-        }
-
         propellers.forEach((propeller) => {
             const info = propeller.current
             if (info.enable === false) {
@@ -884,9 +805,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             body.applyImpulseAtPoint(info.thrustImpulse, info.worldThrustPos, false);
             body.applyTorqueImpulse(info.torqueImpulse, false);
         })
-
-        return true
-    }, [computePropellerFinalThrottle, enableCustomGravity])
+    }, [computePropellerFinalThrottle])
 
     // Apply air drag impulse
     const applyAirDrag = useCallback((body: RapierRigidBody) => {
@@ -894,21 +813,16 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         body.applyImpulse(airDragImpulse.current, false)
     }, [droneControlConfig.airDragFactor, world.timestep])
 
-    // Main drone control application function
-    const applyDroneControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
-        if (!body) return;
-
-        // Compute propellers overall potential
+    // Compute desired hover throttle and local control torque for the active drone mode
+    const computeDroneDemand = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
         computePropellerPotential(propellers);
 
-        // Overall potential for hovering drone vertically 
         const sumWorldLY =
             propellerPotential.current.sumLX * vehicleXAxis.current.dot(upAxis.current) +
             propellerPotential.current.sumLY * vehicleYAxis.current.dot(upAxis.current) +
             propellerPotential.current.sumLZ * vehicleZAxis.current.dot(upAxis.current);
         const weight = body.mass() * referenceGravityMag.current
 
-        // Apply control logics based on selected control mode
         switch (droneControlConfig.controlMode) {
             case "POSITION":
                 positionBasedDroneControl(weight, sumWorldLY);
@@ -917,13 +831,40 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 velocityBasedDroneControl(input, body, weight, sumWorldLY);
                 break;
         }
+    }, [computePropellerPotential, positionBasedDroneControl, velocityBasedDroneControl, droneControlConfig.controlMode]);
+
+    // Check whether any propeller's mixer output differs from its sleeping throttle
+    const shouldWakeDrone = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
+        if (propellers.size === 0) return false
+        updateVehicleInfo(body)
+        if (referenceGravityMag.current === 0) {
+            referenceGravity.current.copy(enableCustomGravity ? gravityField(vehiclePos.current) : world.gravity)
+            referenceGravityMag.current = referenceGravity.current.length()
+            referenceGravityDir.current.copy(referenceGravity.current).normalize()
+            if (referenceGravityDir.current.lengthSq() === 0) referenceGravityDir.current.copy(vehicleYAxis.current).negate()
+            gravityDir.current.copy(referenceGravityDir.current)
+            upAxis.current.copy(gravityDir.current).negate()
+        }
+        computeDroneDemand(propellers, body, input)
+        const maxSafeMix = Math.min(1.0 - hoverThrottle.current, hoverThrottle.current);
+        for (const propeller of propellers.values()) {
+            const info = propeller.current
+            const finalThrottle = info.enable === false ? 0 : computePropellerFinalThrottle(info, maxSafeMix)
+            if (Math.abs(finalThrottle - info.throttle) > 1e-4) return true
+        }
+        return false
+    }, [computeDroneDemand, computePropellerFinalThrottle, enableCustomGravity, gravityField, updateVehicleInfo, world.gravity]);
+
+    // Main drone control application function
+    const applyDroneControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
+        if (!body) return;
+
+        computeDroneDemand(propellers, body, input)
 
         // Apply propellers final mixer and impulse
-        const mixerApplied = applyMixerImpulse(propellers, body);
-
-        // Apply air drag impulse
-        if (mixerApplied) applyAirDrag(body)
-    }, [computePropellerPotential, positionBasedDroneControl, velocityBasedDroneControl, droneControlConfig.controlMode, applyMixerImpulse, applyAirDrag]);
+        applyMixerImpulse(propellers, body)
+        applyAirDrag(body)
+    }, [computeDroneDemand, applyMixerImpulse, applyAirDrag]);
 
     // Apply water propulsion, hull drag and helm steering
     const applyWaterControl = useCallback((propellers: MutablePropellersInfoType, body: RapierRigidBody, input: VehicleInput) => {
@@ -931,15 +872,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (!body || !(dt > 0)) return
         const ws = waterState.current
         const rawCmd = input.brake ? 0 : resolveThrottleCommand(input)
+        const demand = waterDriveDemand(rawCmd, waterControlConfig)
         const boostActive = Boolean(input.boost) && rawCmd > 0
-        if (body.isSleeping()) {
-            const hasSteer = Boolean(
-                input.steerLeft || input.steerRight || input.yawLeft || input.yawRight ||
-                Math.abs(input.joystickL?.x ?? 0) > 1e-4
-            )
-            if (Math.abs(rawCmd) <= 1e-4 && !hasSteer && ws.submergedFraction <= 0.001) return
-            body.wakeUp()
-        }
 
         propellers.forEach((propeller) => {
             const info = propeller.current
@@ -959,7 +893,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                 0,
                 1,
             )
-            const propDz = input.brake ? 0 : waterThrottle(input, localSub, waterControlConfig)
+            const wetGate = submersionGate(localSub, waterControlConfig)
+            const propDz = demand * waterGainFromGate(wetGate, waterControlConfig)
             const maxT = info.maxThrust || 1
             let base = 0
             if (propDz > 0 && info.lz > 0) base = propDz * (info.lz / maxT)
@@ -980,7 +915,6 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             info.worldThrustPos.copy(worldThrustPos.current)
             info.worldTorqueDir.copy(worldTorqueDir.current)
 
-            const wetGate = submersionGate(localSub, waterControlConfig)
             const maxThrust = info.maxThrust ?? 0
             const torqueRatio = info.torqueRatio ?? 0
             info.thrustImpulse.copy(worldThrustDir.current).multiplyScalar(maxThrust * finalThrottle * dt)
@@ -1050,22 +984,57 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         // Skip the whole vehicle loop when disabled
         if (!enable || !vehicleRef.current) return
 
-        /**
-         * Update when character is not sleeping
-         */
-        if (!vehicleRef.current.isSleeping()) {
-            // Update vehicle collider pos/vel/quat/axis
-            updateVehicleInfo(vehicleRef.current)
+        const body = vehicleRef.current
+        const positionControl = !isWaterVehicle && !isHeliVehicle && !isFlightVehicle && propellersInfo.current.size > 0 && droneControlConfig.controlMode === "POSITION"
 
-            //Update gravity value & direction, and then apply gravity
-            updateGravityInfo(vehicleRef.current)
+        // Wake once for the whole vehicle. Resume all controllers together on the next frame.
+        if (body.isSleeping()) {
+            const targetChanged = positionControl && (
+                !wasPositionControl.current ||
+                !lastTargetPosition.current.equals(targetPosition.current) ||
+                !lastTargetHeading.current.equals(targetHeading.current)
+            )
+            if (
+                shouldWakeCar(movementState.current, wheelsInfo.current) ||
+                (isWaterVehicle
+                    ? hasWaterWakeInput(movementState.current)
+                    : isHeliVehicle
+                        ? hasHeliWakeInput(movementState.current, heliState.current)
+                        : isFlightVehicle
+                            ? hasFlightInput(movementState.current, flightState.current.throttle)
+                            : (targetChanged || shouldWakeDrone(propellersInfo.current, body, movementState.current)))
+            ) {
+                body.wakeUp()
+            }
+            return
         }
+
+        wasPositionControl.current = positionControl
+        if (positionControl) {
+            lastTargetPosition.current.copy(targetPosition.current)
+            lastTargetHeading.current.copy(targetHeading.current)
+        }
+        updateVehicleInfo(body)
+        updateGravityInfo(body)
 
         /**
          * Apply drive/brake/friction impulse from shape cast wheels
-         * whenever there is a wheel component
+         * whenever there is a wheel component (fixed-wing landing gear is free-rolling + steerable, not car-drivetrain driven)
          */
-        if (wheelsInfo.current.size > 0) applyCarControl(wheelsInfo.current, vehicleRef.current, movementState.current)
+        if (wheelsInfo.current.size > 0) {
+            if (isFlightVehicle) {
+                const steerIn = inputAxis(movementState.current.steerLeft, movementState.current.steerRight, -(movementState.current.joystickL?.x ?? 0))
+                const brakeIn = movementState.current.brake ? 1 : 0
+                wheelsInfo.current.forEach((wheel) => {
+                    if (wheel.current.driveWheel) wheel.current.setDriveDemand?.(0)
+                    if (wheel.current.steerWheel) wheel.current.setSteerDemand?.(steerIn)
+                    if (wheel.current.brakeWheel) wheel.current.setBrakeDemand?.(brakeIn)
+                })
+                applyWheelImpulse(wheelsInfo.current, vehicleRef.current)
+            } else {
+                applyCarControl(wheelsInfo.current, vehicleRef.current, movementState.current)
+            }
+        }
 
         /**
          * Apply propulsion & aerodynamic control logics (water, helicopter, fixed-wing flight, or multi-rotor drone)

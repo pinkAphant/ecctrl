@@ -160,10 +160,12 @@ const Joystick = ({
         updateSprintLock(false);
     }, [resetJoystick, id, updateSprintLock]);
 
+    const suffix = id ? `-${id}` : "";
+
     return (
         <div
             {...rest}
-            id="ecctrl-joystick"
+            id={`ecctrl-joystick${suffix}`}
             style={joystickWrapperStyle}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
@@ -204,8 +206,8 @@ const Joystick = ({
             onPointerCancel={(e) => resetFunction(e.pointerId)}
             onLostPointerCapture={(e) => resetFunction(e.pointerId)}
         >
-            <div id="joystick-base" style={joystickBaseStyle} ref={baseRef} >
-                <div id="joystick-knob" style={joystickKnobStyle} ref={knobRef} />
+            <div id={`joystick-base${suffix}`} style={joystickBaseStyle} ref={baseRef} >
+                <div id={`joystick-knob${suffix}`} style={joystickKnobStyle} ref={knobRef} />
             </div>
         </div>
     )
