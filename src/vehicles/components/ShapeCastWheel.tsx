@@ -971,6 +971,27 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
         // Early exit if no vehicle body
         if (!vehicleBody) return
 
+        if (vehicleBody.isSleeping()) {
+            wheelAngVel.current = 0
+            steerIncrement.current = 0
+            floatingImpulse.current.set(0, 0, 0)
+            smoothedLngImpulse.current = 0
+            smoothedLatImpulse.current = 0
+            lngFrictionImp.current.set(0, 0, 0)
+            latFrictionImp.current.set(0, 0, 0)
+            updateVehicleInfo(vehicleBody)
+            updateShapeCastDir(vehicleBody)
+            floatVehicle(vehicleBody)
+            isOnMovingObjectDetect(vehicleBody)
+            wheelInfo.current.rayHit = groundDetection === "rayCast" ? rayHit.current : shapeRayHit.current
+            wheelInfo.current.rayHitBody = rayHitBody.current
+            wheelInfo.current.rayHitFriciton = rayHitPointFriction.current
+            wheelInfo.current.isOnPlatform = isOnMovingObject.current
+            updateWheelModel()
+            if (debug) updateDebugger()
+            return
+        }
+
         // Update vehicle info & wheel info
         updateVehicleInfo(vehicleBody)
 

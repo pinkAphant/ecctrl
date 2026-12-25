@@ -350,6 +350,14 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         // Correct frame rate difference
         const frameRateCorrection = 60 * world.timestep
 
+        if (vehicleBody.isSleeping()) {
+            propellerInfo.current.thrustImpulse.set(0, 0, 0)
+            propellerInfo.current.torqueImpulse.set(0, 0, 0)
+            if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
+            if (debug) updateDebugger()
+            return
+        }
+
         // Update vehicle info
         updateVehicleInfo(vehicleBody)
 
