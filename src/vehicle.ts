@@ -32,3 +32,12 @@ export type {
 
 export type { ReadonlyVehicleInput, VehicleInput } from "./vehicles/types";
 export { resolveThrottleCommand } from "./vehicles/input";
+export {
+  DEFAULT_WATER_CONFIG,
+  submersionGate,
+  surfacePaddleFactor,
+  waterMediumGain,
+  waterThrottle,
+  waterYawError,
+} from "./vehicles/waterControl";
+export type { WaterConfigType, WaterState } from "./vehicles/waterControl";
