@@ -719,6 +719,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
             if (!shouldWake) return
             body.wakeUp()
+            return
         }
 
         propellers.forEach((propeller) => {
