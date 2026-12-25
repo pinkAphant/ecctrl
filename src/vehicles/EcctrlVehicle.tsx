@@ -38,6 +38,14 @@ import {
     type HeliConfigType,
     type HeliState,
 } from "./heliControl";
+import {
+    DEFAULT_FLIGHT_CONFIG,
+    createFlightState,
+    hasFlightInput,
+    stepFlightControl,
+    type FlightConfigType,
+    type FlightState,
+} from "./flightControl";
 
 type TransmissionMode = "auto" | "manual"
 
@@ -136,6 +144,8 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
     droneConfig = {},
     // Helicopter control setups
     heliConfig,
+    // Fixed-wing flight control setups
+    flightConfig,
     // Water control setups
     waterConfig,
     // Gravity setups
@@ -173,6 +183,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         ...heliConfig,
     }), [droneControlConfig, heliConfig])
     const heliState = useRef<HeliState>(createHeliState())
+    const isFlightVehicle = flightConfig !== undefined || droneControlConfig.controlMode === "FLIGHT"
+    const flightControlConfig = useMemo(() => ({ ...DEFAULT_FLIGHT_CONFIG, ...flightConfig }), [flightConfig])
+    const flightState = useRef<FlightState>(createFlightState())
     const waterControlConfig = useMemo(() => ({ ...DEFAULT_WATER_CONFIG, ...waterConfig }), [waterConfig])
     const waterState = useRef<WaterState>({
         submergedFraction: 0,
@@ -412,6 +425,11 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         heliState.current.airborne = false
         heliState.current.collective = 0
         heliState.current.tailThrottle = 0
+        flightState.current.throttle = 0
+        flightState.current.aoaRad = 0
+        flightState.current.sideslipRad = 0
+        flightState.current.airspeed = 0
+        flightState.current.liftForceN = 0
     }, [])
 
     /**
@@ -439,6 +457,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         get engineRPM() { return engineRPM.current },
         get waterState() { return waterState.current },
         get heliState() { return heliState.current },
+        get flightState() { return flightState.current },
         setMovement,
         resetMovement,
         setTarget,
@@ -966,7 +985,7 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
         if (!enable || !vehicleRef.current) return
 
         const body = vehicleRef.current
-        const positionControl = !isWaterVehicle && !isHeliVehicle && propellersInfo.current.size > 0 && droneControlConfig.controlMode === "POSITION"
+        const positionControl = !isWaterVehicle && !isHeliVehicle && !isFlightVehicle && propellersInfo.current.size > 0 && droneControlConfig.controlMode === "POSITION"
 
         // Wake once for the whole vehicle. Resume all controllers together on the next frame.
         if (body.isSleeping()) {
@@ -981,7 +1000,9 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
                     ? hasWaterWakeInput(movementState.current)
                     : isHeliVehicle
                         ? hasHeliWakeInput(movementState.current, heliState.current)
-                        : (targetChanged || shouldWakeDrone(propellersInfo.current, body, movementState.current)))
+                        : isFlightVehicle
+                            ? hasFlightInput(movementState.current, flightState.current.throttle)
+                            : (targetChanged || shouldWakeDrone(propellersInfo.current, body, movementState.current)))
             ) {
                 body.wakeUp()
             }
@@ -998,12 +1019,25 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
 
         /**
          * Apply drive/brake/friction impulse from shape cast wheels
-         * whenever there is a wheel component
+         * whenever there is a wheel component (fixed-wing landing gear is free-rolling + steerable, not car-drivetrain driven)
          */
-        if (wheelsInfo.current.size > 0) applyCarControl(wheelsInfo.current, vehicleRef.current, movementState.current)
+        if (wheelsInfo.current.size > 0) {
+            if (isFlightVehicle) {
+                const steerIn = inputAxis(movementState.current.steerLeft, movementState.current.steerRight, -(movementState.current.joystickL?.x ?? 0))
+                const brakeIn = movementState.current.brake ? 1 : 0
+                wheelsInfo.current.forEach((wheel) => {
+                    if (wheel.current.driveWheel) wheel.current.setDriveDemand?.(0)
+                    if (wheel.current.steerWheel) wheel.current.setSteerDemand?.(steerIn)
+                    if (wheel.current.brakeWheel) wheel.current.setBrakeDemand?.(brakeIn)
+                })
+                applyWheelImpulse(wheelsInfo.current, vehicleRef.current)
+            } else {
+                applyCarControl(wheelsInfo.current, vehicleRef.current, movementState.current)
+            }
+        }
 
         /**
-         * Apply water, helicopter, or multi-rotor drone propulsion control logics
+         * Apply propulsion & aerodynamic control logics (water, helicopter, fixed-wing flight, or multi-rotor drone)
          */
         if (isWaterVehicle) applyWaterControl(propellersInfo.current, vehicleRef.current, movementState.current)
         else if (isHeliVehicle) stepHeliControl({
@@ -1017,6 +1051,15 @@ const EcctrlVehicle: ForwardRefComponent<EcctrlVehicleProps, EcctrlVehicleHandle
             enableCustomGravity,
             config: heliControlConfig,
             state: heliState.current,
+        })
+        else if (isFlightVehicle) stepFlightControl({
+            propellers: propellersInfo.current,
+            body: vehicleRef.current,
+            input: movementState.current,
+            dt: world.timestep,
+            enableCustomGravity,
+            config: flightControlConfig,
+            state: flightState.current,
         })
         else if (propellersInfo.current.size > 0) applyDroneControl(propellersInfo.current, vehicleRef.current, movementState.current)
     })
@@ -1095,7 +1138,7 @@ export type CarConfigType = {
 };
 
 export type DroneConfigType = {
-    controlMode?: "VELOCITY" | "POSITION" | "HELI",
+    controlMode?: "VELOCITY" | "POSITION" | "HELI" | "FLIGHT",
     maxYawRate?: number,
     maxHorizSpeed?: number,
     maxVertSpeed?: number,
@@ -1126,6 +1169,8 @@ export interface EcctrlVehicleProps extends RigidBodyProps {
     droneConfig?: Partial<DroneConfigType>
     // Helicopter control setups
     heliConfig?: Partial<HeliConfigType>
+    // Fixed-wing flight control setups
+    flightConfig?: Partial<FlightConfigType>
     // Water control setups
     waterConfig?: Partial<WaterConfigType>
     // Gravity setups
@@ -1157,6 +1202,7 @@ export interface EcctrlVehicleHandle {
     readonly engineRPM: number
     readonly waterState: Readonly<WaterState>
     readonly heliState: Readonly<HeliState>
+    readonly flightState: Readonly<FlightState>
     setMovement: (state: VehicleInput) => void
     resetMovement: () => void
     setTarget: (pos?: THREE.Vector3, dir?: THREE.Vector3) => void

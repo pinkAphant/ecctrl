@@ -49,3 +49,11 @@ export {
   stepHeliControl,
 } from "./vehicles/heliControl";
 export type { HeliConfigType, HeliRotorRole, HeliState, StepHeliParams } from "./vehicles/heliControl";
+export {
+  DEFAULT_FLIGHT_CONFIG,
+  createFlightState,
+  evaluateWingLiftCoef,
+  hasFlightInput,
+  stepFlightControl,
+} from "./vehicles/flightControl";
+export type { FlightConfigType, FlightState, StepFlightParams } from "./vehicles/flightControl";
