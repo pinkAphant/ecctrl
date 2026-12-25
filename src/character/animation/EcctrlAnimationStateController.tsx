@@ -84,7 +84,7 @@ export function EcctrlAnimationStateController({
 
     previousIsOnGround.current = isOnGround;
     initialized.current = true;
-  }, -0.1);
+  });
 
   return null;
 }

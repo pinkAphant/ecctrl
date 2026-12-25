@@ -1195,7 +1195,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
      * Update debug indicators 
      */
     if (debug) updateDebugger()
-  }, -0.2)
+  })
 
   return (
     <>
