@@ -1,6 +1,6 @@
 # @pinkaphant/ecctrl API and configuration guide
 
-**`@pinkaphant/ecctrl@2.0.4-beta.24`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [beta.24 vehicle input](../readme.md#beta24-vehicle-input), and release controls synchronously with `resetMovement()`.
+**`@pinkaphant/ecctrl@2.0.4-beta.25`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [vehicle input](../readme.md#vehicle-input), and release controls synchronously with `resetMovement()`.
 
 For possession changes, see [controller handoff](#controller-handoff). For held controls, see [driving input without Drei](#driving-input-without-drei).
 
@@ -29,11 +29,11 @@ import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 | Path | Main exports |
 | --- | --- |
 | `@pinkaphant/ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
-| `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle, wheel and propeller types, water, helicopter and fixed-wing helpers |
-| `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore` |
+| `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle/wheel/propeller types, `resolveThrottleCommand`, `hasCarWakeInput`, water, helicopter and fixed-wing helpers |
+| `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, `useInputStore`, W3C Standard Gamepad polling, glyph metadata, radial deadzone, and `stepVirtualAxis` |
 | `@pinkaphant/ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
 | `@pinkaphant/ecctrl/gravity` | `useCustomGravity` |
-| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls` |
+| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls`, `EcctrlCameraControlsProps`, `EcctrlCameraPerspective`, `EcctrlCameraTarget` |
 | `@pinkaphant/ecctrl/time` | `TimeControl` |
 | `@pinkaphant/ecctrl/curves` | `bakeCurveLUT`, `evaluateCurveLUT`, curve types |
 | `@pinkaphant/ecctrl/leva` | `CurveEditorPlugin`, Leva curve editor types |
@@ -166,6 +166,8 @@ ecctrl.current?.setMovement({ jump: true });
 | `currAngVel` | `THREE.Vector3` | Current angular velocity. |
 | `input` | `ReadonlyMovementInput` | Current input state. |
 | `inputDir` | `THREE.Vector3` | Normalized movement input direction in world space. |
+| `inputMagnitude` | `number` | Analog movement input magnitude in `[0, 1]` (`1` for digital keys, `hypot(x, y)` clamped to `[0, 1]` for joystick). |
+| `localMoveDir` | `THREE.Vector3` | Movement input vector projected into character local `(X, Y, Z)` axes scaled by `inputMagnitude`. |
 | `movingDirection` | `THREE.Vector3` | Actual movement direction after slope handling. |
 | `relativeVel` | `THREE.Vector3` | Velocity relative to the contacted moving object. |
 | `relativeVelOnPlane` | `THREE.Vector3` | Relative velocity projected onto the movement plane. |
@@ -199,7 +201,7 @@ Methods:
 | Method | Signature | Description |
 | --- | --- | --- |
 | `setMovement` | `(state: MovementInput) => void` | Partially updates character input. |
-| `resetMovement` | `() => void` | Clears all movement input (digital axes, joystick, run, jump). |
+| `resetMovement` | `() => void` | Synchronously clears all movement input (digital axes, joystick, run, jump), latched `runActive` / `canRunAgain` / `jumpActive` states, `inputMagnitude`, `inputDir`, and `localMoveDir`. |
 | `setLockForward` | `(lock: boolean) => void` | Updates `lockForward` at runtime. |
 | `setForwardDir` | `(dir: THREE.Vector3) => void` | Sets custom forward direction when `useCustomForward` is true. |
 
@@ -268,7 +270,7 @@ Vehicle defaults also assume default-density bodies. Heavy example vehicles use 
 
 `setMovement` merges a partial command into the current input. Omitted fields retain their values. Send explicit `false` for released buttons and `{ x: 0, y: 0 }` for centered sticks. A supplied stick is copied into the existing object. The handle exposes a live read-only view.
 
-Water, helicopter, velocity-mode drone and fixed-wing control combine digital buttons with `joystickL.y` in `[-1, 1]` via `resolveThrottleCommand(input)`. Call `handle.resetMovement()` to clear all held directions, buttons, sticks and retained fixed-wing throttle.
+Wheeled car, water, helicopter, velocity-mode drone and fixed-wing control combine digital buttons with `joystickL.y` in `[-1, 1]`. Call `handle.resetMovement()` to clear all held directions, buttons, sticks and retained fixed-wing throttle.
 
 ```ts
 export type VehicleInput = {
@@ -297,10 +299,11 @@ export type VehicleInput = {
 
 | Field | Meaning |
 | --- | --- |
-| `forward` / `backward` | Wheel drive demand is forward minus backward. Map analog triggers to these booleans for wheels. The car controller does not read `boost` for drive torque. |
-| `steerLeft` / `steerRight` | Steering demand. |
+| `forward` / `backward` | Combined with `joystickL.y` (`inputAxis(forward, backward, joystickL.y)`) for proportional wheel drive demand in `[-1, 1]`. The car controller does not read `boost` for drive torque. |
+| `steerLeft` / `steerRight` | Steering demand (when `flightConfig` or `heliConfig` is active on a wheeled aircraft, `yawLeft` / `yawRight` also steer ground-taxi wheels). |
 | `brake` | Brake demand. |
-| `joystickL.x` | Steering input. In car control it is subtracted from the digital steer value. |
+| `joystickL.x` | Proportional steering input (`-joystickL.x` combined with digital steer and clamped to `[-1, 1]`). |
+| `joystickL.y` | Proportional forward/reverse wheel drive input in `[-1, 1]` (also wakes sleeping cars via `hasCarWakeInput`). |
 
 #### Drone input
 
@@ -607,7 +610,7 @@ Propeller thrust defaults target light/default-density bodies. Heavy drones need
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `children` | `ReactNode` | `undefined` | Visual propeller model. |
-| `debug` | `boolean` | `true` | Shows thrust/torque debug indicators. |
+| `debug` | `boolean` | `false` | Shows thrust/torque debug indicators. |
 | `enable` | `boolean` | `true` | Skips propeller update when false. |
 | `name` | `string` | `""` | Optional user label copied into `PropellerInfoType`. |
 | `maxThrust` | `number` | `500` | Max thrust force potential. |
@@ -633,6 +636,7 @@ Propeller thrust defaults target light/default-density bodies. Heavy drones need
 | `enable` | `boolean` | Current enable prop. |
 | `debug` | `boolean` | Current debug prop. |
 | `maxThrust` | `number` | Max thrust config. |
+| `boostMultiplier` | `number` | Boost thrust multiplier config. |
 | `torqueRatio` | `number` | Reaction torque config. |
 | `invertThrust` | `boolean` | Thrust inversion config. |
 | `invertTorque` | `boolean` | Torque inversion config. |
@@ -698,16 +702,21 @@ Import:
 import {
   EcctrlCameraControls,
   type EcctrlCameraControlsHandle,
+  type EcctrlCameraControlsProps,
+  type EcctrlCameraPerspective,
+  type EcctrlCameraTarget,
 } from "@pinkaphant/ecctrl/camera";
 ```
 
-`EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps`.
+`EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps` plus optional native `"tps"` / `"fps"` rig props (`perspective`, `onPerspectiveChange`, `zoomToFirstPerson`, `firstPersonThreshold`, `target`, `lockTarget`, `eyeSocket`, `eyeOffset`, `tpsOffset`, `tpsDistance`, `tpsMinDistance`, `followVehicleHeading`, `firstPersonLayer`, `thirdPersonOnlyLayer`).
 
-Additional handle method:
+Additional handle methods:
 
 | Method | Signature | Description |
 | --- | --- | --- |
-| `setUp` | `(newUp: THREE.Vector3) => void` | Updates the camera control up axis for custom gravity scenes. |
+| `setUp` | `(newUp: THREE.Vector3) => void` | Updates the camera control up axis for custom gravity scenes, including exact 180-degree antiparallel flips without `NaN`. |
+| `setEyePosition` | `(xOrVec: number \| THREE.Vector3 \| null, y?: number, z?: number) => void` | Locks `camera.position` to an exact eye or cockpit world point at the end of every `update(delta)` call while preserving spherical orientation. |
+| `clearEyePosition` | `() => void` | Releases an active eye-position lock and returns to normal orbit radius positioning. |
 
 ## TimeControl
 
@@ -739,8 +748,8 @@ type TimeControlValue = number | RefObject<number>;
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
-| `paused` | `boolean` | `false` | Skips manual stepping when true. |
-| `timeScale` | `number \| RefObject<number>` | `1` | Multiplier applied to physics delta. Values `<= 0` stop stepping. |
+| `paused` | `boolean` | `false` | Skips manual stepping and sets `world.timestep = 0` when true. |
+| `timeScale` | `number \| RefObject<number>` | `1` | Multiplier applied to physics delta. Values `<= 0` stop stepping and set `world.timestep = 0`. |
 | `maxDelta` | `number \| RefObject<number>` | `1 / 30` | Clamps large frame deltas before stepping. |
 
 ## Input Components
@@ -753,8 +762,17 @@ import {
   VirtualButton,
   useJoystickStore,
   useButtonStore,
+  useInputStore,
+  createGamepadSnapshot,
+  pollStandardGamepad,
+  applyRadialDeadzone,
+  stepVirtualAxis,
+  detectGamepadFamily,
+  resolveGamepadButtonMeta,
 } from "@pinkaphant/ecctrl/input";
 ```
+
+`@pinkaphant/ecctrl/input` also exports zero-allocation W3C Standard Gamepad polling (`createGamepadSnapshot`, `pollStandardGamepad`, `isGamepadButtonDown`, `isGamepadButtonPressed`, `isGamepadButtonReleased`, `firstPressedGamepadButton`), brand-neutral button glyph metadata (`GAMEPAD_BUTTON_*`, `detectGamepadFamily`, `resolveGamepadButtonMeta`), keyboard-to-analog smoothing (`stepVirtualAxis`), and persisted multi-device bindings (`useInputStore`, `DEFAULT_INPUT_BINDINGS`, `DEFAULT_INPUT_TUNING`). Legacy `XBOX_*` aliases remain exported for backwards compatibility.
 
 ### Joystick
 
@@ -870,6 +888,8 @@ The union keeps autocomplete for the default states while accepting any string, 
 | `wasOnGround` | `boolean` | Previous grounded state. |
 | `isFalling` | `boolean` | Current falling state. |
 | `isMoving` | `boolean` | Current movement input state. |
+| `inputMagnitude` | `number` | Current `[0, 1]` analog movement magnitude. |
+| `localMoveDir` | `THREE.Vector3` | Current movement input projected into character local `(X, Y, Z)` axes. |
 | `runActive` | `boolean` | Current run state. |
 | `jumpActive` | `boolean` | Current jump-active state. |
 
@@ -1087,4 +1107,4 @@ Update the fields in `commands.current` when the input source changes. For examp
 
 ## Version Notes
 
-This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.24` at `@pinkaphant/ecctrl/docs/api-reference.md`.
+This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.25` at `@pinkaphant/ecctrl/docs/api-reference.md`.

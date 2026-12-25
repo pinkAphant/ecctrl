@@ -6,7 +6,7 @@
 [![r3f](https://img.shields.io/badge/react--three--fiber-9.4+-111111)](https://github.com/pmndrs/react-three-fiber)
 [![rapier](https://img.shields.io/badge/react--three--rapier-2.2+-111111)](https://github.com/pmndrs/react-three-rapier)
 
-The [fork API reference](./docs/api-reference.md) ships with this package. It covers partial input, synchronous resets, the controller modes and live wheel refs.
+The [fork API reference](./docs/api-reference.md) (`@pinkaphant/ecctrl@2.0.4-beta.25`) ships with this package. It covers partial input, proportional analog locomotion, W3C Standard Gamepad helpers, native FPS/TPS camera modes, synchronous resets, the controller modes and live wheel refs.
 
 Physics-driven character, vehicle, drone, and custom-gravity controllers for React Three Fiber and Rapier.
 
@@ -488,18 +488,19 @@ function VehicleInputExample({ input }: { input: RefObject<VehicleInput> }) {
 }
 ```
 
-### Beta.24 vehicle input
+### Vehicle input
 
-Beta.24 removes the beta.23 `VehicleInput.throttle` override. Use `joystickL.y` for analog propulsion. A centered axis is zero. For a gamepad, map signed trigger difference `(rt - lt)` to that axis. Each button pair contributes +1, 0 or −1. The controller adds the stick value and limits the combined axis to [−1, 1].
+`VehicleInput` uses `joystickL.y` in `[-1, 1]` for analog propulsion across wheeled cars, watercraft, helicopters, velocity drones, and fixed-wing aircraft (beta.24 removed the older beta.23 `VehicleInput.throttle` field). A centered axis is zero. For a gamepad, `pollStandardGamepad()` maps triggers and sticks automatically (or map signed trigger difference `(rt - lt)` to `joystickL.y`). Each button pair contributes +1, 0 or −1. The controller adds the stick value and limits the combined axis to [−1, 1].
 
 | Controller | Positive / negative buttons | Left stick Y |
 | --- | --- | --- |
+| Car (wheels) | `forward` / `backward` | Signed drive demand |
 | Water | `forward` / `backward` or `throttleUp` / `throttleDown` | Signed thrust demand |
 | Helicopter | `throttleUp` / `throttleDown` | Climb / descent demand |
 | Velocity drone | `throttleUp` / `throttleDown` | Vertical velocity demand |
 | Fixed wing | `throttleUp` / `throttleDown` or `forward` / `backward` | Rate of change of engine throttle |
 
-The fixed-wing controller stores engine throttle in `flightState.throttle`. Centering the axis holds the setting. Use negative input to reduce it. Wheels use `forward` and `backward` for drive and left stick X for steering, as in upstream ecctrl.
+The fixed-wing controller stores engine throttle in `flightState.throttle`. Centering the axis holds the setting. Use negative input to reduce it. Wheeled cars combine `forward` / `backward` with `joystickL.y` for proportional drive, and combine `steerLeft` / `steerRight` (plus `yawLeft` / `yawRight` on wheeled aircraft) with `-joystickL.x` for steering.
 
 ```ts
 // Example water controls. Reuse the same stick object in the input loop.
