@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import type * as THREE from "three";
 import type { EcctrlHandle } from "../Ecctrl";
 
 /** States emitted by the default resolver. */
@@ -27,6 +28,8 @@ export interface EcctrlAnimationStateContext {
   readonly wasOnGround: boolean;
   readonly isFalling: boolean;
   readonly isMoving: boolean;
+  readonly inputMagnitude: number;
+  readonly localMoveDir: THREE.Vector3;
   readonly runActive: boolean;
   readonly jumpActive: boolean;
 }

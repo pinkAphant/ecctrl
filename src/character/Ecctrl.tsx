@@ -144,8 +144,24 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     movementState.current.joystick!.y = 0;
     movementState.current.run = false;
     movementState.current.jump = false;
+    runActive.current = false;
+    canRunAgain.current = false;
+    jumpActive.current = false;
+    jumpElapsedTime.current = 0;
+    jumpPushed.current = false;
+    canJumpAgain.current = true;
+    inputMagnitude.current = 0;
+    inputDir.current.set(0, 0, 0);
+    localMoveDir.current.set(0, 0, 0);
   }, [])
-  const setLockForward = useCallback((lock: boolean) => isLockForward.current = lock, []);
+  const setLockForward = useCallback((lock: boolean) => {
+    if (lock && !isLockForward.current) sleepingLookFwd.current.set(0, 0, 0);
+    isLockForward.current = lock;
+  }, []);
+  useEffect(() => {
+    if (lockForward && !isLockForward.current) sleepingLookFwd.current.set(0, 0, 0);
+    isLockForward.current = lockForward;
+  }, [lockForward]);
   const setForwardDir = useCallback((dir: THREE.Vector3) => forwardDirection.current.copy(dir), [])
   useImperativeHandle(ref, () => ({
     get body() { return characterRef.current! },
@@ -159,6 +175,8 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     get currAngVel() { return currentAngVel.current },
     get input() { return movementState.current },
     get inputDir() { return inputDir.current },
+    get inputMagnitude() { return inputMagnitude.current },
+    get localMoveDir() { return localMoveDir.current },
     get movingDirection() { return movingDirection.current },
     get relativeVel() { return relativeVel.current },
     get relativeVelOnPlane() { return relativeVelOnPlane.current },
@@ -231,6 +249,11 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
   const camRightDirection = useRef<THREE.Vector3>(new THREE.Vector3());
   const rightwardDirection = useRef<THREE.Vector3>(new THREE.Vector3());
   const inputDir = useRef<THREE.Vector3>(new THREE.Vector3());
+  const inputMagnitude = useRef<number>(0);
+  const localMoveDir = useRef<THREE.Vector3>(new THREE.Vector3());
+  const sleepingLookFwd = useRef<THREE.Vector3>(new THREE.Vector3());
+  const wakeLookFwd = useRef<THREE.Vector3>(new THREE.Vector3());
+  const wakeCharZ = useRef<THREE.Vector3>(new THREE.Vector3());
   const lastInputDir = useRef<THREE.Vector3>(new THREE.Vector3());
   const baseImpulse = useRef<THREE.Vector3>(new THREE.Vector3());
   const moveImpulse = useRef<THREE.Vector3>(new THREE.Vector3());
@@ -248,6 +271,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
   // Fall preset
   const isFalling = useRef<boolean>(false)
   const initialGravityScale = useRef(props.gravityScale ?? 1)
+  initialGravityScale.current = props.gravityScale ?? 1
   // Friction preset
   const dragFrictionImpulse = useRef<THREE.Vector3>(new THREE.Vector3());
 
@@ -446,6 +470,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     inputDir.current.set(0, 0, 0)
     // Handle joystick analog input (if available)
     if (dir.joystick && (dir.joystick.x !== 0 || dir.joystick.y !== 0)) {
+      inputMagnitude.current = clamp(Math.hypot(dir.joystick.x, dir.joystick.y), 0, 1)
       inputDir.current
         .addScaledVector(forwardDirection.current, dir.joystick.y)
         .addScaledVector(rightwardDirection.current, dir.joystick.x)
@@ -455,9 +480,15 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       if (dir.backward) inputDir.current.sub(forwardDirection.current)
       if (dir.leftward) inputDir.current.sub(rightwardDirection.current)
       if (dir.rightward) inputDir.current.add(rightwardDirection.current)
+      inputMagnitude.current = inputDir.current.lengthSq() > 1e-12 ? 1 : 0
     }
-    // Normalize inputDir
-    inputDir.current.normalize()
+    // Normalize inputDir after capturing proportional analog magnitude
+    if (inputDir.current.lengthSq() > 1e-12) {
+      inputDir.current.normalize()
+    } else {
+      inputDir.current.set(0, 0, 0)
+      inputMagnitude.current = 0
+    }
   }, [])
 
   /**
@@ -484,7 +515,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     const multiplier = body.mass() * clamp(accDeltaTime, 0, 1) * (isOnGround.current ? slideFrictionCoef.current : airDragFactor) * (actualSlopeAngle.current > slopeMaxAngle ? airDragFactor : 1)
     baseImpulse.current
       .copy(movingDirection.current)
-      .multiplyScalar(run ? maxRunVel : maxWalkVel)
+      .multiplyScalar((run ? maxRunVel : maxWalkVel) * inputMagnitude.current)
       .sub(relativeVelOnPlane.current)
     moveImpulse.current
       .copy(baseImpulse.current)
@@ -520,7 +551,8 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     referenceGravityMag.current = referenceGravity.current.length()
     referenceGravityDir.current.copy(referenceGravity.current).normalize()
     if (referenceGravityDir.current.lengthSq() === 0) referenceGravityDir.current.copy(characterYAxis.current).negate() // prevent NaN when gravity is zero, just set it to opposite of character up axis
-    gravityDir.current.copy(slerpRef.current(gravityDir.current, referenceGravityDir.current, 1 - Math.exp(-gravityDirLerpSpeed * world.timestep), characterXAxis.current))
+    if (gravityDir.current.lengthSq() === 0) gravityDir.current.copy(referenceGravityDir.current)
+    else gravityDir.current.copy(slerpRef.current(gravityDir.current, referenceGravityDir.current, 1 - Math.exp(-gravityDirLerpSpeed * world.timestep), characterXAxis.current))
     upAxis.current.copy(gravityDir.current).negate()
   }, [enableCustomGravity, gravityDirLerpSpeed, gravityField, applyGravityField])
 
@@ -970,8 +1002,8 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
    */
 
   useFrame(() => {
-    // Skip the whole controller loop when disabled
-    if (!enable || !characterRef.current) return
+    // Skip the whole controller loop when disabled or timestep is non-positive
+    if (!enable || !characterRef.current || !(world.timestep > 0)) return
     const characterBody = characterRef.current
     let isSleeping = characterBody.isSleeping()
 
@@ -996,8 +1028,53 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       isSleeping = false
     }
 
+    // In FPS / lockForward mode, automatically wake a sleeping character when look yaw changes so it turns in place.
+    if (isSleeping && isLockForward.current) {
+      currentQuat.current.copy(characterBody.rotation())
+      characterYAxis.current.set(0, 1, 0).applyQuaternion(currentQuat.current)
+      characterZAxis.current.set(0, 0, 1).applyQuaternion(currentQuat.current)
+      if (upAxis.current.lengthSq() < 1e-8) {
+        currentPos.current.copy(characterBody.translation())
+        referenceGravity.current.copy(enableCustomGravity ? gravityField(currentPos.current) : world.gravity)
+        if (referenceGravity.current.lengthSq() > 1e-12) {
+          upAxis.current.copy(referenceGravity.current).normalize().negate()
+        } else {
+          upAxis.current.copy(characterYAxis.current)
+        }
+      }
+      if (!useCustomForward) {
+        camera.getWorldDirection(wakeLookFwd.current).projectOnPlane(referenceUpAxis)
+        if (wakeLookFwd.current.lengthSq() <= 1e-8) {
+          camera.getWorldDirection(wakeLookFwd.current)
+          camRightDirection.current.crossVectors(wakeLookFwd.current, camera.up).normalize()
+          wakeLookFwd.current.crossVectors(referenceUpAxis, camRightDirection.current)
+        }
+        wakeLookFwd.current.normalize()
+      } else {
+        wakeLookFwd.current.copy(forwardDirection.current).projectOnPlane(referenceUpAxis).normalize()
+      }
+      wakeCharZ.current.copy(characterZAxis.current).projectOnPlane(referenceUpAxis).normalize()
+      if (wakeLookFwd.current.lengthSq() > 1e-8 && wakeCharZ.current.lengthSq() > 1e-8) {
+        const hasBaseline = sleepingLookFwd.current.lengthSq() > 1e-8
+        const baseline = hasBaseline ? sleepingLookFwd.current : wakeCharZ.current
+        const yawChanged = wakeLookFwd.current.angleTo(baseline) > 1e-4
+        const misaligned = wakeLookFwd.current.angleTo(wakeCharZ.current) > 1e-4
+        if (!hasBaseline) sleepingLookFwd.current.copy(wakeLookFwd.current)
+        if (yawChanged && misaligned) {
+          sleepingLookFwd.current.copy(wakeLookFwd.current)
+          characterBody.wakeUp()
+          isSleeping = false
+        }
+      }
+    }
+
     // If character is sleeping, skip the update to save performance, but still allow it to be woken up by movement input or moving platform.
-    if (isSleeping) return
+    if (isSleeping) {
+      inputMagnitude.current = 0
+      inputDir.current.set(0, 0, 0)
+      localMoveDir.current.set(0, 0, 0)
+      return
+    }
 
     /**
      * Update character collider pos/vel/quat/axis
@@ -1011,8 +1088,18 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
 
     // Update input direction after gravity/up-axis refresh so slope and movement use current-frame input.
     updateForwardDirection()
+    sleepingLookFwd.current.copy(forwardDirection.current).projectOnPlane(referenceUpAxis).normalize()
     setInputDirection({ forward, backward, rightward, leftward, joystick })
     const hasMoveInput = inputDir.current.lengthSq() > 0
+    if (hasMoveInput) {
+      localMoveDir.current.set(
+        inputDir.current.dot(characterXAxis.current) * inputMagnitude.current,
+        inputDir.current.dot(characterYAxis.current) * inputMagnitude.current,
+        inputDir.current.dot(characterZAxis.current) * inputMagnitude.current,
+      )
+    } else {
+      localMoveDir.current.set(0, 0, 0)
+    }
 
     /**
      * Update character auto balance
@@ -1108,7 +1195,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
      * Update debug indicators 
      */
     if (debug) updateDebugger()
-  })
+  }, -0.2)
 
   return (
     <>
@@ -1190,6 +1277,8 @@ export interface EcctrlHandle {
   readonly currAngVel: THREE.Vector3
   readonly input: ReadonlyMovementInput
   readonly inputDir: THREE.Vector3
+  readonly inputMagnitude: number
+  readonly localMoveDir: THREE.Vector3
   readonly movingDirection: THREE.Vector3
   readonly relativeVel: THREE.Vector3
   readonly relativeVelOnPlane: THREE.Vector3

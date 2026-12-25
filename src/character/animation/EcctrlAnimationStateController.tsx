@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRef, type RefObject } from "react";
 import type { EcctrlHandle } from "../Ecctrl";
@@ -46,6 +47,8 @@ export function EcctrlAnimationStateController({
     wasOnGround: false,
     isFalling: false,
     isMoving: false,
+    inputMagnitude: 0,
+    localMoveDir: new THREE.Vector3(),
     runActive: false,
     jumpActive: false,
   });
@@ -58,26 +61,30 @@ export function EcctrlAnimationStateController({
 
     const ctx = context.current;
     const isOnGround = handle.isOnGround;
+    const isMoving = handle.isMoving;
 
     // Avoid firing JUMP_LAND on the first valid frame when the character starts grounded.
     ctx.handle = handle;
     ctx.isOnGround = isOnGround;
     ctx.wasOnGround = initialized.current ? previousIsOnGround.current : isOnGround;
     ctx.isFalling = handle.isFalling;
-    ctx.isMoving = handle.isMoving;
+    ctx.isMoving = isMoving;
+    ctx.inputMagnitude = handle.inputMagnitude ?? (isMoving ? 1 : 0);
+    if (handle.localMoveDir) ctx.localMoveDir.copy(handle.localMoveDir);
+    else ctx.localMoveDir.set(0, 0, isMoving ? ctx.inputMagnitude : 0);
     ctx.runActive = handle.runActive;
     ctx.jumpActive = handle.jumpActive;
 
     const nextAnimationState = resolver(ctx);
     if (currentAnimationState.current !== nextAnimationState) {
       useEcctrlAnimationStore.getState().setAnimationState(nextAnimationState);
-      onChange?.(nextAnimationState, { ...ctx });
+      onChange?.(nextAnimationState, { ...ctx, localMoveDir: ctx.localMoveDir.clone() });
       currentAnimationState.current = nextAnimationState;
     }
 
     previousIsOnGround.current = isOnGround;
     initialized.current = true;
-  });
+  }, -0.1);
 
   return null;
 }
