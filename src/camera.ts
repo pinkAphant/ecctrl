@@ -6,10 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-export {
-  DEFAULT_LOOK_RADIANS_PER_PIXEL,
-  EcctrlCameraControls,
-} from "./gravity/EcctrlCameraControls";
+export { EcctrlCameraControls } from "./gravity/EcctrlCameraControls";
 export type {
   EcctrlCameraControls as EcctrlCameraControlsHandle,
   EcctrlCameraControlsProps,

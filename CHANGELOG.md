@@ -2,17 +2,6 @@
 
 Notable changes to Ecctrl are documented here.
 
-## 2.0.4-beta.26
-
-- Upgrade `EcctrlCameraControls` (`@pinkaphant/ecctrl/camera`) with first-class FPS character integration and unified viewport-height-invariant mouse look:
-  - Auto-syncs `target.setLockForward(perspective === "fps")` (`syncCharacterLockForward`, default `true`) and carries camera yaw on rotating platforms via `target.turnOnYQuat` (`followCharacterPlatform`, default `true`) when targeting an `EcctrlHandle`.
-  - Suppresses animated head `eyeSocket` by default on an on-foot `EcctrlHandle` (`useCharacterEyeSocket = false`) so standing idle breathing animations never wobble the first-person view, while keeping `eyeSocket` and neck-pivot shoulder checks live for `EcctrlVehicleHandle` and transition `Object3D` mounts.
-  - Adds VIVERSE-style `hideModelInFirstPerson` ref visibility toggling, `pointerLockOnClick` (`boolean | "fps"`), `isPointerLocked`, `applyPixelLook`, and a multi-sample high-DPI Pointer Lock listener (`lockPointer()` / `unlockPointer()`) sharing one reactive `lookRadiansPerPixel` (`DEFAULT_LOOK_RADIANS_PER_PIXEL = 0.004 rad/px`) and transient `useInputStore` `lookSensitivity` / `invertY` across drag, Pointer Lock, and R3F viewport resizes.
-- Add `<EcctrlOccupant>` (aliased as `<EcctrlDriver>`), `DoorTransition`, `resolveVehicleSeats`, and `resolveVehicleDriverSockets` (`@pinkaphant/ecctrl`) for zero-render `useFrame` multi-seat driver & passenger visual positioning across walking, cubic-Bezier door-open/threshold/latch transitions, and seated riding — keeping `<EcctrlVehicle>` autonomously drivable by AI/NPCs with zero human mounted, letting `"passenger"` occupants board/ride/exit through `FR`/`RL`/`RR` doors without interrupting an active AI or human driver, automatically switching `cameraTarget`, discovering canonical glTF sockets (`Socket_Seat_Driver`, `Socket_Seat_FR`, `Socket_DriverExit`, `Socket_Step_*`, `IK_DoorHandle_*`, `steering_wheel`, hand/pedal IK), visually spinning the steering wheel for the driver, and computing upright exit poses with `body.velocityAtPoint`.
-- Add `<EcctrlBreakawayJoint>` (`"fixed" | "revolute" | "prismatic" | "spherical"`) and Jolt `GroupFilterTable` / cannon-es `collideConnected`-style multi-vehicle assembly filtering (`useAssemblyContactFilter`, `setAssemblyBodyRoot`, `shouldExcludeAssemblyWheelHit`, `scheduleWheelArchClearance`) in `@pinkaphant/ecctrl/vehicle` and `ShapeCastWheel`:
-  - `useAssemblyContactFilter` suppresses contacts (`SolverFlags.EMPTY`) strictly within the same connected assembly root and returns `null` for cross-assembly pairs so multiple vehicles never overwrite or short-circuit `@react-three/rapier`'s `useFilterContactPair` chain.
-  - `ShapeCastWheel` excludes only its own vehicle's connected assembly bodies (plus a `0.15 s` post-sever wheel-arch clearance window) so other vehicles' tires collide normally with attached doors and panels.
-
 ## 2.0.4-beta.25
 
 - Add brand-neutral W3C Standard Gamepad helpers (`GAMEPAD_BUTTON_*`, `detectGamepadFamily`, `resolveGamepadButtonMeta`, `pollStandardGamepad`), `stepVirtualAxis` analog ramp/snap/decay, `"gamepad"` / `"look"` bindings in `useInputStore` (with automatic `"xbox"` storage migration), `Joystick` mid-drag transform preservation + `0.65 * R` sprint-lock hysteresis, and `VirtualButton` HTML attribute forwarding in `@pinkaphant/ecctrl/input`.

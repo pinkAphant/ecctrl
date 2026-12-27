@@ -26,7 +26,6 @@ import {
 import type { EcctrlHandle } from "../character/Ecctrl";
 import type { EcctrlVehicleHandle } from "../vehicles/EcctrlVehicle";
 import type { ForwardRefComponent } from "../shared/types";
-import { useInputStore } from "../input/stores/useInputStore";
 
 // Handle Node ESM CJS-interop where `camera-controls` default export may wrap as `{ default: class CameraControls }`.
 const ResolvedCameraControlsImpl = (
@@ -43,17 +42,10 @@ const ResolvedCameraControlsImpl = (
  * (so Drei's internal `-1` `useFrame` tick never kicks the lens backward behind the eye).
  */
 const FPS_SPHERICAL_RADIUS = 1e-4;
-const TWO_PI = Math.PI * 2;
 const ACTION = ResolvedCameraControlsImpl.ACTION;
 const MANUAL_LOOK_COOLDOWN_SEC = 1.2;
 const MAX_HEAD_PIVOT_RADIUS_SQ = 0.25; // (0.5 m)^2: distinguishes head/neck bones from body/scene roots
 const EMPTY_COLLIDER_MESHES: THREE.Object3D[] = [];
-
-/**
- * Default desktop mouse-look gain in radians per CSS pixel (`0.004 rad/px`, ~785 px for a 180-degree turn,
- * equal on horizontal and vertical axes, matching VIVERSE / Three.js PointerLockControls responsive FPS feel).
- */
-export const DEFAULT_LOOK_RADIANS_PER_PIXEL = 0.004;
 
 export type EcctrlCameraPerspective = "tps" | "fps";
 
@@ -77,14 +69,7 @@ export type EcctrlCameraControlsProps = CameraControlsProps & {
   lockTarget?: boolean;
   /** Optional eye/head socket `Object3D` ref for exact `"fps"` placement and neck-pivot shoulder-check orbit. */
   eyeSocket?: RefObject<THREE.Object3D | null>;
-  /**
-   * Use `eyeSocket` even when `target.current` is an on-foot `EcctrlHandle` (default `false`).
-   * Keeping this `false` pins on-foot `"fps"` view to `origin + upAxis * eyeOffset` so standing idle
-   * breathing animations never wobble the first-person camera, while seated `EcctrlVehicleHandle`
-   * and transition `Object3D` targets still track `eyeSocket` and neck-pivot shoulder checks.
-   */
-  useCharacterEyeSocket?: boolean;
-  /** Vertical offset in meters along `upAxis` for `"fps"` when `eyeSocket` is absent or suppressed on foot (default `0.6`). */
+  /** Vertical offset in meters along `upAxis` for `"fps"` when `eyeSocket` is absent (default `0.6`). */
   eyeOffset?: number;
   /** Vertical offset in meters along `upAxis` for `"tps"` orbit pivot (default `0.5` on foot, `1.0` in vehicle). */
   tpsOffset?: number;
@@ -94,21 +79,6 @@ export type EcctrlCameraControlsProps = CameraControlsProps & {
   tpsMinDistance?: number;
   /** Align camera with a turning `EcctrlVehicleHandle` (cockpit delta-yaw in `"fps"`, smooth chase heading in `"tps"`; default `true`). */
   followVehicleHeading?: boolean;
-  /** Automatically call `target.setLockForward(perspective === "fps")` when following an `EcctrlHandle` (default `true`). */
-  syncCharacterLockForward?: boolean;
-  /** Automatically carry camera yaw by `target.turnOnYQuat` when an `EcctrlHandle` stands on a rotating platform (default `true`). */
-  followCharacterPlatform?: boolean;
-  /**
-   * Unified viewport-height-invariant desktop mouse-look sensitivity in radians per CSS pixel
-   * shared identically across native drag and pointer lock (`default: DEFAULT_LOOK_RADIANS_PER_PIXEL` = `0.004` when rig is active).
-   */
-  lookRadiansPerPixel?: number;
-  /** Multiply look gain by `useInputStore.getState().tuning.lookSensitivity` and apply `tuning.invertY` transiently without React re-renders (default `true`). */
-  syncInputStoreTuning?: boolean;
-  /** Request pointer lock via `controls.lockPointer()` on primary canvas click (`true` = both perspectives, `"fps"` = only in `"fps"`, `false` = off; default `false`). */
-  pointerLockOnClick?: boolean | "fps";
-  /** Optional model `Object3D` ref whose `visible` property is automatically hidden in `"fps"` and restored in `"tps"` (VIVERSE `model={false}` style). */
-  hideModelInFirstPerson?: RefObject<THREE.Object3D | null>;
   /** Optional Three.js layer index for headless first-person meshes (e.g. VRM `FirstPersonOnly` layer `9`). */
   firstPersonLayer?: number;
   /** Optional Three.js layer index for full head-inclusive third-person meshes (e.g. VRM `ThirdPersonOnly` layer `10`). */
@@ -117,8 +87,7 @@ export type EcctrlCameraControlsProps = CameraControlsProps & {
 
 /**
  * Custom CameraControls class allowing dynamic up-axis changes (including 180-degree flips),
- * exact zero-lag FPS eye placement during `update()`, unified multi-event pointer-lock delta accumulation,
- * headless Node connect safety, and FPS wheel-out notification.
+ * exact zero-lag FPS eye placement during `update()`, headless Node connect safety, and FPS wheel-out notification.
  */
 class EcctrlCameraControlsImpl extends ResolvedCameraControlsImpl {
   declare private _oldUp: THREE.Vector3;
@@ -131,16 +100,9 @@ class EcctrlCameraControlsImpl extends ResolvedCameraControlsImpl {
   declare private _rotX: THREE.Quaternion;
   declare private _eyeOverride: THREE.Vector3;
   declare private _hasEyeOverride: boolean;
-  declare private _pointerLockCleanup: (() => void) | null;
 
   /** @internal */
   declare _onFpsDollyOut: (() => void) | null;
-  /** @internal */
-  declare _lookRadPerPx: number | null;
-  /** @internal */
-  declare _viewportHeight: number;
-  /** @internal */
-  declare _syncInputStoreTuning: boolean;
 
   constructor(
     camera: THREE.PerspectiveCamera | THREE.OrthographicCamera,
@@ -148,10 +110,6 @@ class EcctrlCameraControlsImpl extends ResolvedCameraControlsImpl {
   ) {
     super(camera, domElement && typeof domElement.setAttribute === "function" ? domElement : undefined);
     this._onFpsDollyOut = null;
-    this._lookRadPerPx = null;
-    this._viewportHeight = 720;
-    this._syncInputStoreTuning = true;
-    this._pointerLockCleanup = null;
     this._oldUp = new THREE.Vector3(0, 1, 0);
     this._newUp = new THREE.Vector3(0, 1, 0);
     this._pivotXAxis = new THREE.Vector3();
@@ -161,141 +119,6 @@ class EcctrlCameraControlsImpl extends ResolvedCameraControlsImpl {
     this._rotX = new THREE.Quaternion();
     this._eyeOverride = new THREE.Vector3();
     this._hasEyeOverride = false;
-
-    // Override `camera-controls` `_rotateInternal` so drag look uses the exact same
-    // viewport-height-invariant rad/px + `useInputStore` `lookSensitivity` & `invertY`
-    // as pointer lock, even before the first `startDragging` caches `_elementRect`.
-    const self = this as unknown as {
-      _rotateInternal?: (deltaX: number, deltaY: number) => void;
-      _elementRect?: { height: number };
-    };
-    const baseRotateInternal = self._rotateInternal;
-    if (typeof baseRotateInternal === "function") {
-      self._rotateInternal = (deltaX: number, deltaY: number) => {
-        if (this._lookRadPerPx !== null) {
-          const tuning = this._syncInputStoreTuning ? useInputStore.getState().tuning : null;
-          const sens = tuning ? tuning.lookSensitivity : 1;
-          const invY = tuning && tuning.invertY ? -1 : 1;
-          const gain = this._lookRadPerPx * sens;
-          const enableTransition = this.draggingSmoothTime > 0;
-          // `camera-controls` passes `deltaX = lastDrag.x - cur.x` and `deltaY = lastDrag.y - cur.y`:
-          // moving mouse DOWN gives `deltaY < 0`, so negate `deltaY` so dragging down increases `phi` (pitches downward, matching Three.js OrbitControls & PointerLockControls).
-          this.rotate(deltaX * gain, -deltaY * gain * invY, enableTransition);
-          return;
-        }
-        const tuning = this._syncInputStoreTuning ? useInputStore.getState().tuning : null;
-        if (tuning && (tuning.lookSensitivity !== 1 || tuning.invertY)) {
-          const invY = tuning.invertY ? -1 : 1;
-          baseRotateInternal(deltaX * tuning.lookSensitivity, deltaY * tuning.lookSensitivity * invY);
-          return;
-        }
-        baseRotateInternal(deltaX, deltaY);
-      };
-    }
-
-    // `camera-controls` assigns `this.lockPointer` / `this.unlockPointer` as constructor instance arrow properties;
-    // replace those instance fields directly so high-DPI multi-sample pointermove deltas stream through `applyPixelLook`.
-    this.lockPointer = () => {
-      const el = (this as unknown as {
-        _domElement?: HTMLElement & { requestPointerLock?: () => unknown };
-      })._domElement;
-      if (!this.enabled || !el || !el.ownerDocument) return;
-      this._disposePointerLockListeners();
-      this.cancel();
-
-      const doc = el.ownerDocument;
-      const onMove = (event: MouseEvent | PointerEvent) => {
-        if (!this.enabled || doc.pointerLockElement !== el) return;
-        const mx = event.movementX ?? 0;
-        const my = event.movementY ?? 0;
-        if (mx !== 0 || my !== 0) {
-          this.applyPixelLook(mx, my, false);
-        }
-      };
-      const onChange = () => {
-        if (doc.pointerLockElement !== el) {
-          this._disposePointerLockListeners();
-        }
-      };
-      const onError = () => {
-        this._disposePointerLockListeners();
-      };
-
-      doc.addEventListener("pointermove", onMove as EventListener);
-      doc.addEventListener("pointerlockchange", onChange);
-      doc.addEventListener("pointerlockerror", onError);
-      this._pointerLockCleanup = () => {
-        doc.removeEventListener("pointermove", onMove as EventListener);
-        doc.removeEventListener("pointerlockchange", onChange);
-        doc.removeEventListener("pointerlockerror", onError);
-      };
-
-      if (typeof el.requestPointerLock === "function") {
-        try {
-          const maybePromise = el.requestPointerLock() as Promise<void> | undefined;
-          if (maybePromise && typeof maybePromise.catch === "function") {
-            maybePromise.catch(() => this._disposePointerLockListeners());
-          }
-        } catch {
-          this._disposePointerLockListeners();
-        }
-      }
-    };
-
-    this.unlockPointer = () => {
-      const el = (this as unknown as {
-        _domElement?: HTMLElement;
-      })._domElement;
-      this._disposePointerLockListeners();
-      if (
-        el?.ownerDocument &&
-        el.ownerDocument.pointerLockElement === el &&
-        typeof el.ownerDocument.exitPointerLock === "function"
-      ) {
-        try {
-          el.ownerDocument.exitPointerLock();
-        } catch {
-          // Ignore document pointer-lock exit errors in detached contexts.
-        }
-      }
-      this.cancel();
-    };
-  }
-
-  /** Whether this `domElement` currently owns the document's active Pointer Lock. */
-  get isPointerLocked(): boolean {
-    const el = (this as unknown as { _domElement?: HTMLElement })._domElement;
-    return Boolean(el && el.ownerDocument && el.ownerDocument.pointerLockElement === el);
-  }
-
-  /**
-   * Applies a raw pixel look delta `(movementX, movementY)` using the unified `rad/px` gain
-   * and transient `useInputStore` `lookSensitivity` / `invertY` tuning.
-   * Moving right (`movementX > 0`) turns right (`-theta`); moving down (`movementY > 0`) pitches down (`+phi`, or `-phi` when `invertY`).
-   */
-  applyPixelLook(movementX: number, movementY: number, enableTransition = false): void {
-    if (!this.enabled) return;
-    if (!Number.isFinite(movementX) || !Number.isFinite(movementY)) return;
-    if (movementX === 0 && movementY === 0) return;
-    const h = this._viewportHeight > 0 ? this._viewportHeight : 720;
-    const baseAzimuthRadPerPx = this._lookRadPerPx ?? (TWO_PI * this.azimuthRotateSpeed) / h;
-    const basePolarRadPerPx = this._lookRadPerPx ?? (TWO_PI * this.polarRotateSpeed) / h;
-    const tuning = this._syncInputStoreTuning ? useInputStore.getState().tuning : null;
-    const sens = tuning ? tuning.lookSensitivity : 1;
-    const invY = tuning && tuning.invertY ? -1 : 1;
-    this.rotate(
-      -movementX * baseAzimuthRadPerPx * sens,
-      movementY * basePolarRadPerPx * sens * invY,
-      enableTransition
-    );
-  }
-
-  private _disposePointerLockListeners(): void {
-    if (this._pointerLockCleanup) {
-      const fn = this._pointerLockCleanup;
-      this._pointerLockCleanup = null;
-      fn();
-    }
   }
 
   override connect(domElement: HTMLElement) {
@@ -304,7 +127,6 @@ class EcctrlCameraControlsImpl extends ResolvedCameraControlsImpl {
   }
 
   override disconnect() {
-    this._disposePointerLockListeners();
     const el = (this as unknown as { _domElement?: { removeAttribute?: unknown } })._domElement;
     if (el && typeof el.removeAttribute !== "function") return;
     super.disconnect();
@@ -396,16 +218,6 @@ function isVehicleTarget(value: EcctrlCameraTarget | null | undefined): value is
   );
 }
 
-function isCharacterTarget(value: EcctrlCameraTarget | null | undefined): value is EcctrlHandle {
-  return Boolean(
-    value &&
-      !isObject3DTarget(value) &&
-      !isVehicleTarget(value) &&
-      "setLockForward" in value &&
-      "turnOnYQuat" in value
-  );
-}
-
 function readTargetPose(
   target: EcctrlCameraTarget,
   outOrigin: THREE.Vector3,
@@ -485,18 +297,11 @@ export const EcctrlCameraControls: ForwardRefComponent<
       target,
       lockTarget,
       eyeSocket,
-      useCharacterEyeSocket = false,
       eyeOffset = 0.6,
       tpsOffset,
       tpsDistance,
       tpsMinDistance,
       followVehicleHeading = true,
-      syncCharacterLockForward = true,
-      followCharacterPlatform = true,
-      lookRadiansPerPixel,
-      syncInputStoreTuning = true,
-      pointerLockOnClick = false,
-      hideModelInFirstPerson,
       firstPersonLayer,
       thirdPersonOnlyLayer,
       ...cameraProps
@@ -508,7 +313,6 @@ export const EcctrlCameraControls: ForwardRefComponent<
 
     const defaultCamera = useThree((s) => s.camera);
     const defaultDomElement = useThree((s) => s.events.connected || s.gl.domElement);
-    const viewportHeight = useThree((s) => s.size.height);
     const activeCamera = cameraProps.camera ?? defaultCamera;
     const activeDomElement = cameraProps.domElement ?? (defaultDomElement as HTMLElement | undefined);
 
@@ -531,32 +335,16 @@ export const EcctrlCameraControls: ForwardRefComponent<
       perspectiveProp !== undefined ||
       target !== undefined ||
       zoomToFirstPerson ||
-      lockTarget !== undefined ||
-      lookRadiansPerPixel !== undefined ||
-      Boolean(pointerLockOnClick) ||
-      hideModelInFirstPerson !== undefined;
+      lockTarget !== undefined;
     const shouldLockTarget = lockTarget ?? target !== undefined;
 
-    // Resolve unified viewport-height-invariant rad/px mouse look gain
-    const explicitRotateSpeedPassed =
-      cameraProps.azimuthRotateSpeed !== undefined || cameraProps.polarRotateSpeed !== undefined;
-    const effectiveLookRadPerPx =
-      lookRadiansPerPixel !== undefined
-        ? lookRadiansPerPixel
-        : rigEnabled && !explicitRotateSpeedPassed
-          ? DEFAULT_LOOK_RADIANS_PER_PIXEL
-          : null;
-
     const pendingExitFpsDistanceRef = useRef<number | null>(null);
-    // Optional VRM FirstPersonOnly / ThirdPersonOnly camera.layers toggling + hideModelInFirstPerson
+    // Optional VRM FirstPersonOnly / ThirdPersonOnly camera.layers toggling
     const savedLayerMaskRef = useRef<number | null>(null);
     const hasLayerManagement =
       firstPersonLayer !== undefined || thirdPersonOnlyLayer !== undefined;
     const applyCameraLayers = useCallback(
       (mode: EcctrlCameraPerspective) => {
-        if (hideModelInFirstPerson?.current) {
-          hideModelInFirstPerson.current.visible = mode !== "fps";
-        }
         if (!hasLayerManagement) return;
         if (savedLayerMaskRef.current === null) {
           savedLayerMaskRef.current = activeCamera.layers.mask;
@@ -570,7 +358,7 @@ export const EcctrlCameraControls: ForwardRefComponent<
           if (firstPersonLayer !== undefined) activeCamera.layers.disable(firstPersonLayer);
         }
       },
-      [activeCamera, firstPersonLayer, thirdPersonOnlyLayer, hasLayerManagement, hideModelInFirstPerson]
+      [activeCamera, firstPersonLayer, thirdPersonOnlyLayer, hasLayerManagement]
     );
 
     const requestPerspectiveChange = useCallback(
@@ -597,39 +385,6 @@ export const EcctrlCameraControls: ForwardRefComponent<
         }
       };
     }, [activeCamera]);
-
-    // Sync unified rad/px gain and reactive R3F viewport height onto the controls instance
-    useIsomorphicLayoutEffect(() => {
-      const controls = controlsRef.current;
-      if (!controls) return;
-      const h = viewportHeight > 0 ? viewportHeight : (activeDomElement?.clientHeight || 720);
-      controls._viewportHeight = h > 0 ? h : 720;
-      controls._lookRadPerPx = effectiveLookRadPerPx;
-      controls._syncInputStoreTuning = rigEnabled ? syncInputStoreTuning : false;
-      if (effectiveLookRadPerPx !== null) {
-        const syncedSpeed = (effectiveLookRadPerPx * controls._viewportHeight) / TWO_PI;
-        controls.azimuthRotateSpeed = syncedSpeed;
-        controls.polarRotateSpeed = syncedSpeed;
-      }
-    }, [activeDomElement, effectiveLookRadPerPx, rigEnabled, syncInputStoreTuning, viewportHeight]);
-
-    // Optional VIVERSE-style click-to-pointer-lock on the connected canvas
-    useEffect(() => {
-      if (!pointerLockOnClick) return;
-      if (pointerLockOnClick === "fps" && activePerspective !== "fps") return;
-      const el = activeDomElement;
-      if (!el || typeof el.addEventListener !== "function") return;
-      const onClick = (event: MouseEvent) => {
-        if (event.button !== undefined && event.button !== 0) return;
-        const controls = controlsRef.current;
-        if (!controls || controls.enabled === false || controls.isPointerLocked) return;
-        controls.lockPointer();
-      };
-      el.addEventListener("click", onClick);
-      return () => {
-        el.removeEventListener("click", onClick);
-      };
-    }, [activeDomElement, activePerspective, pointerLockOnClick]);
 
     // Wheel-out exit from FPS when zoomToFirstPerson is enabled
     const triggerFpsExit = useCallback(() => {
@@ -698,30 +453,15 @@ export const EcctrlCameraControls: ForwardRefComponent<
       wasFpsVehicle: false,
       rigInitialized: false,
       prevTarget: null as EcctrlCameraTarget | null,
-      syncedCharTarget: null as EcctrlHandle | null,
-      syncedCharLock: null as boolean | null,
       lastEndAngles: null as { theta: number; phi: number } | null,
       manualLookUntil: -Infinity,
       clockSec: 0,
     });
 
-    useFrame((state, rawDelta) => {
+    useFrame((_, rawDelta) => {
       if (!rigEnabled) return;
       const controls = controlsRef.current;
       if (!controls) return;
-
-      // Keep viewport height and unified rotateSpeed reactively synced in-frame across resizes
-      const liveHeight = state.size.height > 0 ? state.size.height : (activeDomElement?.clientHeight || 720);
-      if (liveHeight > 0 && controls._viewportHeight !== liveHeight) {
-        controls._viewportHeight = liveHeight;
-      }
-      controls._lookRadPerPx = effectiveLookRadPerPx;
-      controls._syncInputStoreTuning = syncInputStoreTuning;
-      if (effectiveLookRadPerPx !== null) {
-        const syncedSpeed = (effectiveLookRadPerPx * controls._viewportHeight) / TWO_PI;
-        controls.azimuthRotateSpeed = syncedSpeed;
-        controls.polarRotateSpeed = syncedSpeed;
-      }
 
       const s = scratch.current;
       const dt = Number.isFinite(rawDelta) && rawDelta > 0 ? Math.min(rawDelta, 0.1) : 0;
@@ -729,7 +469,6 @@ export const EcctrlCameraControls: ForwardRefComponent<
 
       const currentTarget = target?.current ?? null;
       const isVehicle = isVehicleTarget(currentTarget);
-      const isCharacter = isCharacterTarget(currentTarget);
       let fps = (perspectiveProp ?? uncontrolledPerspectiveRef.current) === "fps";
 
       // Check zoomToFirstPerson dolly-in threshold while in TPS (skip on the exact frame we just exited FPS)
@@ -743,31 +482,6 @@ export const EcctrlCameraControls: ForwardRefComponent<
         requestPerspectiveChange("fps");
         if (perspectiveProp === undefined) {
           fps = true;
-        }
-      }
-
-      if (hideModelInFirstPerson?.current) {
-        const wantVisible = !fps;
-        if (hideModelInFirstPerson.current.visible !== wantVisible) {
-          hideModelInFirstPerson.current.visible = wantVisible;
-        }
-      }
-
-      // Auto-sync `<Ecctrl>` `lockForward` with FPS/TPS perspective transitions
-      if (syncCharacterLockForward) {
-        if (isCharacter) {
-          if (
-            s.syncedCharTarget !== currentTarget ||
-            s.syncedCharLock !== fps ||
-            currentTarget.lockForward !== fps
-          ) {
-            currentTarget.setLockForward(fps);
-            s.syncedCharTarget = currentTarget;
-            s.syncedCharLock = fps;
-          }
-        } else {
-          s.syncedCharTarget = null;
-          s.syncedCharLock = null;
         }
       }
 
@@ -805,7 +519,7 @@ export const EcctrlCameraControls: ForwardRefComponent<
       if (fps) {
         syncFpsDollyOutHook("fps");
         controls.smoothTime = 0;
-        controls.draggingSmoothTime = cameraProps.draggingSmoothTime ?? 0;
+        controls.draggingSmoothTime = cameraProps.draggingSmoothTime ?? 0.0001;
         controls.minDistance = FPS_SPHERICAL_RADIUS;
         controls.maxDistance = FPS_SPHERICAL_RADIUS;
         if (controls.colliderMeshes !== EMPTY_COLLIDER_MESHES) {
@@ -860,10 +574,7 @@ export const EcctrlCameraControls: ForwardRefComponent<
 
       // Follow target pose & heading alignment
       if (currentTarget) {
-        // On foot (`EcctrlHandle`), ignore animated head `eyeSocket` by default so idle breathing
-        // never wobbles the first-person lens; keep `eyeSocket` active for vehicles and `Object3D` seat mounts.
-        const allowEyeSocket = !isCharacter || useCharacterEyeSocket;
-        const eye = fps && allowEyeSocket ? (eyeSocket?.current ?? null) : null;
+        const eye = fps ? (eyeSocket?.current ?? null) : null;
         const hasPose = readTargetPose(
           currentTarget,
           s.origin,
@@ -896,23 +607,6 @@ export const EcctrlCameraControls: ForwardRefComponent<
 
           controls.moveTo(s.pivot.x, s.pivot.y, s.pivot.z, false);
           controls.setUp(activeCamera.up);
-
-          // Rotating platform yaw follow when targeting an `EcctrlHandle`
-          if (followCharacterPlatform && isCharacter && currentTarget.isOnPlatform) {
-            const tq = currentTarget.turnOnYQuat;
-            if (Math.abs(tq.w) < 1 - 1e-9 || tq.x * tq.x + tq.y * tq.y + tq.z * tq.z > 1e-12) {
-              activeCamera.getWorldDirection(s.camDir).projectOnPlane(s.up).normalize();
-              s.camWant.copy(s.camDir).applyQuaternion(tq).projectOnPlane(s.up).normalize();
-              if (s.camDir.lengthSq() > 1e-6 && s.camWant.lengthSq() > 1e-6) {
-                s.camCross.crossVectors(s.camDir, s.camWant);
-                const dot = THREE.MathUtils.clamp(s.camDir.dot(s.camWant), -1, 1);
-                const angle = Math.atan2(s.camCross.dot(s.up), dot);
-                if (Math.abs(angle) > 1e-7) {
-                  controls.rotate(angle, 0, false);
-                }
-              }
-            }
-          }
 
           if (followVehicleHeading && isVehicle) {
             if (enteredVehicle && !isDraggingLook) {
