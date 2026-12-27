@@ -17,6 +17,7 @@ import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@d
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData, type CurveLUT } from "../../curves/CurveLUT";
 import type { EcctrlUserDataType, ForwardRefComponent } from "../../shared/types";
+import { shouldExcludeAssemblyWheelHit } from "../breakawayControl";
 
 const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /* @__PURE__ */ forwardRef<
     THREE.Group,
@@ -547,9 +548,15 @@ const ShapeCastWheel: ForwardRefComponent<ShapeCastWheelProps, THREE.Group> = /*
      * Floating function
      */
     const ecctrlVehicleRayFilter = useCallback((collider: Collider) => {
-        const userData = collider.parent?.()?.userData as EcctrlUserDataType | undefined
-        return !(userData?.ecctrl?.excludeRay || userData?.ecctrl?.excludeVehicleRay)
-    }, [])
+        const parent = collider.parent?.()
+        const userData = parent?.userData as EcctrlUserDataType | undefined
+        if (userData?.ecctrl?.excludeRay || userData?.ecctrl?.excludeVehicleRay) return false
+        const ownBody = vehicleValue?.body.current
+        if (ownBody && parent && shouldExcludeAssemblyWheelHit(world, ownBody.handle, parent.handle)) {
+            return false
+        }
+        return true
+    }, [vehicleValue, world])
 
     const floatVehicle = useCallback((body: RapierRigidBody) => {
         // Cast wheel detection shape

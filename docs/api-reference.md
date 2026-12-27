@@ -1,6 +1,6 @@
 # @pinkaphant/ecctrl API and configuration guide
 
-**`@pinkaphant/ecctrl@2.0.4-beta.25`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [vehicle input](../readme.md#vehicle-input), and release controls synchronously with `resetMovement()`.
+**`@pinkaphant/ecctrl@2.0.4-beta.26`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [vehicle input](../readme.md#vehicle-input), and release controls synchronously with `resetMovement()`.
 
 For possession changes, see [controller handoff](#controller-handoff). For held controls, see [driving input without Drei](#driving-input-without-drei).
 
@@ -11,8 +11,8 @@ See the [README](../readme.md) for setup and the [changelog](../CHANGELOG.md) fo
 Ecctrl is split into subpath exports so you can import only the systems you use.
 
 ```ts
-import { Ecctrl } from "@pinkaphant/ecctrl";
-import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "@pinkaphant/ecctrl/vehicle";
+import { Ecctrl, EcctrlOccupant, EcctrlDriver } from "@pinkaphant/ecctrl";
+import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, EcctrlBreakawayJoint } from "@pinkaphant/ecctrl/vehicle";
 import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
 import { EcctrlAnimationStateController } from "@pinkaphant/ecctrl/animation";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
@@ -28,12 +28,12 @@ import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 
 | Path | Main exports |
 | --- | --- |
-| `@pinkaphant/ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
-| `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle/wheel/propeller types, `resolveThrottleCommand`, `hasCarWakeInput`, water, helicopter and fixed-wing helpers |
+| `@pinkaphant/ecctrl` | `Ecctrl`, `EcctrlOccupant` (`EcctrlDriver`), `DoorTransition`, `resolveVehicleSeats`, `resolveVehicleDriverSockets`, character types, animation exports, `EcctrlUserDataType` |
+| `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, `EcctrlBreakawayJoint`, `useAssemblyContactFilter`, vehicle/wheel/propeller/breakaway types, `resolveThrottleCommand`, `hasCarWakeInput`, water, helicopter and fixed-wing helpers |
 | `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, `useInputStore`, W3C Standard Gamepad polling, glyph metadata, radial deadzone, and `stepVirtualAxis` |
 | `@pinkaphant/ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
 | `@pinkaphant/ecctrl/gravity` | `useCustomGravity` |
-| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls`, `EcctrlCameraControlsProps`, `EcctrlCameraPerspective`, `EcctrlCameraTarget` |
+| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls`, `DEFAULT_LOOK_RADIANS_PER_PIXEL`, `EcctrlCameraControlsProps`, `EcctrlCameraPerspective`, `EcctrlCameraTarget` |
 | `@pinkaphant/ecctrl/time` | `TimeControl` |
 | `@pinkaphant/ecctrl/curves` | `bakeCurveLUT`, `evaluateCurveLUT`, curve types |
 | `@pinkaphant/ecctrl/leva` | `CurveEditorPlugin`, Leva curve editor types |
@@ -694,6 +694,53 @@ useEffect(() => {
 }, [setGravityField, gravity]);
 ```
 
+## EcctrlOccupant (`EcctrlDriver`) & DoorTransition
+
+Import:
+
+```ts
+import {
+  EcctrlOccupant,
+  EcctrlDriver,
+  DoorTransition,
+  resolveVehicleSeats,
+  resolveVehicleDriverSockets,
+  type EcctrlOccupantHandle,
+  type EcctrlOccupantProps,
+  type EcctrlOccupantVisualState,
+  type EcctrlSeatRole,
+  type VehicleSeatDescriptor,
+} from "@pinkaphant/ecctrl";
+```
+
+`<EcctrlVehicle>` is a standalone physics controller that AI, NPCs, network peers, or human drivers can drive directly via `setMovement()` without any human mesh mounted. `<EcctrlOccupant>` (`EcctrlDriver` alias) positions any character visual hierarchy directly in `useFrame` via zero-React-render ref mutations across walking (`"foot"`), cubic-Bezier door-open/threshold/latch transitions (`"entering"` / `"exiting"`), and seated riding (`"seated"`) in **either** the `"driver"` seat or any `"passenger"` seat (`Socket_Seat_FR`, `Socket_Seat_RL`, `Socket_Seat_RR`, etc.):
+
+- **Driver (`role: "driver"`)**: resets incoming/outgoing `vehicle` movement on handoff, exposes `canDriveVehicle === true` once seated, visually spins the vehicle's `steering_wheel` node from live `vehicle.wheelsInfo`, and populates `controlsReachWeight`, `throttlePedal`, and `brakePedal`.
+- **Passengers (`role: "passenger"`, `seat: "passenger" | "passenger_fr" | 1`)**: board/ride/exit through their own side door (`FR`, `RL`, `RR`) **without** calling `vehicle.resetMovement()` or grabbing the steering wheel — so a player or NPC can ride shotgun while an AI or another peer drives.
+- Automatically switches `cameraTarget.current` between the walking `EcctrlHandle`, the moving transition `THREE.Group`, and the seated `EcctrlVehicleHandle`.
+- Discovers canonical glTF `Object3D` sockets (`Socket_Seat_Driver`, `Socket_Seat_FR`, `Socket_DriverExit`, `Socket_Exit_FR`, `Socket_Step_*`, `IK_DoorHandle_*`, `steering_wheel`, hand/pedal IK) directly from the vehicle scene tree via `resolveVehicleSeats` / `resolveVehicleDriverSockets` (no sidecar JSON pose tables needed).
+- Computes upright world exit coordinates and exact `vehicle.body.velocityAtPoint(exitWorldPos)` linear velocity via `onExitComplete` when exiting a moving vehicle.
+
+## EcctrlBreakawayJoint & Multi-Vehicle Assembly Filter
+
+Import:
+
+```ts
+import {
+  EcctrlBreakawayJoint,
+  useAssemblyContactFilter,
+  setAssemblyBodyRoot,
+  shouldExcludeAssemblyWheelHit,
+  scheduleWheelArchClearance,
+  type EcctrlBreakawayJointHandle,
+  type EcctrlBreakawayJointProps,
+} from "@pinkaphant/ecctrl/vehicle";
+```
+
+- `useAssemblyContactFilter()` registers a non-clobbering connected-assembly contact filter (inspired by Jolt `GroupFilterTable` and cannon-es `collideConnected: false`) that suppresses Rapier solver contacts (`SolverFlags.EMPTY`) strictly when both bodies share the same assembly root, and returns `null` for all cross-vehicle pairs so any number of `<EcctrlVehicle>` assemblies coexist without overwriting `@react-three/rapier`'s `useFilterContactPair` chain.
+- `ShapeCastWheel` automatically ignores colliders belonging to its own vehicle's connected assembly (plus a `0.15 s` post-sever wheel-arch clearance window) while colliding normally with other vehicles' doors and panels.
+- `<EcctrlBreakawayJoint>` creates real Rapier `ImpulseJoint`s (`"fixed" | "revolute" | "prismatic" | "spherical"`), supports latched `[0, 0]` door/hood limits (`latchImpulseNs` pop-open threshold), and cleanly severs joints outside `world.step()` via `world.removeImpulseJoint(joint, true)` when impact impulse reaches `breakImpulseNs`.
+
 ## EcctrlCameraControls
 
 Import:
@@ -701,6 +748,7 @@ Import:
 ```ts
 import {
   EcctrlCameraControls,
+  DEFAULT_LOOK_RADIANS_PER_PIXEL,
   type EcctrlCameraControlsHandle,
   type EcctrlCameraControlsProps,
   type EcctrlCameraPerspective,
@@ -708,12 +756,40 @@ import {
 } from "@pinkaphant/ecctrl/camera";
 ```
 
-`EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps` plus optional native `"tps"` / `"fps"` rig props (`perspective`, `onPerspectiveChange`, `zoomToFirstPerson`, `firstPersonThreshold`, `target`, `lockTarget`, `eyeSocket`, `eyeOffset`, `tpsOffset`, `tpsDistance`, `tpsMinDistance`, `followVehicleHeading`, `firstPersonLayer`, `thirdPersonOnlyLayer`).
+`EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps` plus native `"tps"` / `"fps"` rig props:
 
-Additional handle methods:
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `perspective` | `"tps" \| "fps"` | `"tps"` | Camera perspective mode (`"tps"` orbit boom or `"fps"` eye/socket rig). |
+| `onPerspectiveChange` | `(next) => void` | `undefined` | Fired when `zoomToFirstPerson` crosses `firstPersonThreshold` or wheels back out to `"tps"`. |
+| `zoomToFirstPerson` | `boolean` | `false` | Seamless TPS <-> FPS dolly transitions across `firstPersonThreshold`. |
+| `firstPersonThreshold` | `number` | `0.55` | Distance threshold in meters below which `zoomToFirstPerson` enters `"fps"`. |
+| `target` | `RefObject<EcctrlCameraTarget \| null>` | `undefined` | Follow target ref (`EcctrlHandle`, `EcctrlVehicleHandle`, or `THREE.Object3D`). |
+| `lockTarget` | `boolean` | `Boolean(target)` | Suppresses `TRUCK` panning so right-drag/pinch cannot drift off target. |
+| `eyeSocket` | `RefObject<THREE.Object3D \| null>` | `undefined` | Seated cockpit/head socket for exact `"fps"` placement and neck-pivot shoulder-check orbit. |
+| `useCharacterEyeSocket` | `boolean` | `false` | When `false`, on-foot `EcctrlHandle` `"fps"` pins to `origin + upAxis * eyeOffset` so idle head breathing never wobbles the view. |
+| `eyeOffset` | `number` | `0.6` | Vertical offset along `upAxis` for `"fps"` when `eyeSocket` is absent or suppressed on foot. |
+| `tpsOffset` | `number` | `0.5` / `1.0` | Vertical offset along `upAxis` for `"tps"` orbit pivot (`0.5` on foot, `1.0` in vehicle). |
+| `tpsDistance` | `number` | `3.2` / `8.0` | Orbit boom distance restored when entering `"tps"` (`3.2` on foot, `8.0` in vehicle). |
+| `tpsMinDistance` | `number` | `1.5` / `5.0` | Minimum `"tps"` dolly distance restored on wheel-out from `"fps"`. |
+| `followVehicleHeading` | `boolean` | `true` | Carries cockpit delta-yaw in `"fps"` and smooth chase heading in `"tps"` on `EcctrlVehicleHandle`. |
+| `syncCharacterLockForward` | `boolean` | `true` | Automatically calls `target.setLockForward(perspective === "fps")` on `EcctrlHandle`. |
+| `followCharacterPlatform` | `boolean` | `true` | Automatically rotates camera yaw by `target.turnOnYQuat` on rotating platforms. |
+| `lookRadiansPerPixel` | `number` | `0.004` | Unified viewport-height-invariant rad/px mouse look shared identically by drag and Pointer Lock. |
+| `syncInputStoreTuning` | `boolean` | `true` | Multiplies look gain by `useInputStore.getState().tuning.lookSensitivity` and applies `invertY` transiently. |
+| `pointerLockOnClick` | `boolean \| "fps"` | `false` | Requests Pointer Lock on primary canvas click (`true` = always, `"fps"` = only in `"fps"`). |
+| `hideModelInFirstPerson` | `RefObject<THREE.Object3D \| null>` | `undefined` | Optional model ref whose `visible` flag toggles `false` in `"fps"` and `true` in `"tps"`. |
+| `firstPersonLayer` | `number` | `undefined` | Optional Three.js layer enabled in `"fps"` and disabled in `"tps"`. |
+| `thirdPersonOnlyLayer` | `number` | `undefined` | Optional Three.js layer disabled in `"fps"` and enabled in `"tps"`. |
 
-| Method | Signature | Description |
+Additional handle properties & methods:
+
+| Member | Signature | Description |
 | --- | --- | --- |
+| `isPointerLocked` | `boolean` | True when the connected `domElement` currently owns `document.pointerLockElement`. |
+| `applyPixelLook` | `(movementX: number, movementY: number, enableTransition?: boolean) => void` | Applies a raw pixel look delta using the unified `rad/px` gain and `useInputStore` tuning. |
+| `lockPointer` | `() => void` | Requests Pointer Lock and streams every high-DPI `pointermove` delta without intra-frame sample loss. |
+| `unlockPointer` | `() => void` | Releases Pointer Lock and cleans up document listeners. |
 | `setUp` | `(newUp: THREE.Vector3) => void` | Updates the camera control up axis for custom gravity scenes, including exact 180-degree antiparallel flips without `NaN`. |
 | `setEyePosition` | `(xOrVec: number \| THREE.Vector3 \| null, y?: number, z?: number) => void` | Locks `camera.position` to an exact eye or cockpit world point at the end of every `update(delta)` call while preserving spherical orientation. |
 | `clearEyePosition` | `() => void` | Releases an active eye-position lock and returns to normal orbit radius positioning. |
@@ -1107,4 +1183,4 @@ Update the fields in `commands.current` when the input source changes. For examp
 
 ## Version Notes
 
-This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.25` at `@pinkaphant/ecctrl/docs/api-reference.md`.
+This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.26` at `@pinkaphant/ecctrl/docs/api-reference.md`.

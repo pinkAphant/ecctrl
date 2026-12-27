@@ -30,6 +30,27 @@ export type {
   ThrustPropellerProps,
 } from "./vehicles/components/ThrustPropeller";
 
+export {
+  EcctrlBreakawayJoint,
+  contactForceImpulseNs,
+  enableAssemblyColliderHooks,
+  getAssemblyWorldRegistry,
+  scheduleWheelArchClearance,
+  setAssemblyBodyRoot,
+  shouldExcludeAssemblyWheelHit,
+  unregisterAssemblyBody,
+  useAssemblyContactFilter,
+} from "./vehicles/breakawayControl";
+export type {
+  AssemblyWorldRegistry,
+  BreakawayJointKind,
+  BreakawayMotorDrive,
+  EcctrlBreakawayJointHandle,
+  EcctrlBreakawayJointProps,
+  QuatArray,
+  Vec3Array,
+} from "./vehicles/breakawayControl";
+
 export type { ReadonlyVehicleInput, VehicleInput } from "./vehicles/types";
 export { hasCarWakeInput, resolveThrottleCommand } from "./vehicles/input";
 export {

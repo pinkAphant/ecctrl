@@ -6,16 +6,18 @@ import { useThree } from "@react-three/fiber";
 import { RigidBody, CuboidCollider } from "@react-three/rapier";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 import { Ecctrl } from "../dist/index.js";
-import { EcctrlCameraControls } from "../dist/camera.js";
+import { DEFAULT_LOOK_RADIANS_PER_PIXEL, EcctrlCameraControls } from "../dist/camera.js";
+import { useInputStore } from "../dist/input.js";
 import { EcctrlVehicle, ShapeCastWheel } from "../dist/vehicle.js";
 import { TimeControl } from "../dist/time.js";
 
-function createMockDomElement() {
+function createMockDomElement(width = 1280, height = 720) {
   const target = new EventTarget();
-  return {
+  const docTarget = new EventTarget();
+  const el = {
     style: {},
-    clientWidth: 1280,
-    clientHeight: 720,
+    clientWidth: width,
+    clientHeight: height,
     setAttribute() {},
     removeAttribute() {},
     getAttribute() {
@@ -23,17 +25,38 @@ function createMockDomElement() {
     },
     focus() {},
     getBoundingClientRect() {
-      return { left: 0, top: 0, width: 1280, height: 720, right: 1280, bottom: 720, x: 0, y: 0 };
+      return {
+        left: 0,
+        top: 0,
+        width: el.clientWidth,
+        height: el.clientHeight,
+        right: el.clientWidth,
+        bottom: el.clientHeight,
+        x: 0,
+        y: 0,
+      };
+    },
+    requestPointerLock() {
+      doc.pointerLockElement = el;
+      doc.dispatchEvent(new Event("pointerlockchange"));
     },
     addEventListener: target.addEventListener.bind(target),
     removeEventListener: target.removeEventListener.bind(target),
     dispatchEvent: target.dispatchEvent.bind(target),
-    ownerDocument: {
-      pointerLockElement: null,
-      addEventListener() {},
-      removeEventListener() {},
-    },
+    ownerDocument: null,
   };
+  const doc = {
+    pointerLockElement: null,
+    exitPointerLock() {
+      doc.pointerLockElement = null;
+      doc.dispatchEvent(new Event("pointerlockchange"));
+    },
+    addEventListener: docTarget.addEventListener.bind(docTarget),
+    removeEventListener: docTarget.removeEventListener.bind(docTarget),
+    dispatchEvent: docTarget.dispatchEvent.bind(docTarget),
+  };
+  el.ownerDocument = doc;
+  return el;
 }
 
 test("camera: bare <EcctrlCameraControls makeDefault /> stays backwards-compatible, setEyePosition holds exact eye across update(), and setUp handles 180-degree flips without NaN", async () => {
@@ -100,12 +123,14 @@ test("camera: bare <EcctrlCameraControls makeDefault /> stays backwards-compatib
   await scene.unmount();
 });
 
-test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM layers, zoomToFirstPerson, and vehicle cockpit delta-yaw (even while freelooking) / TPS chase", async () => {
+test("camera: native FPS + TPS rig auto-syncs character lockForward, shields standing FPS from idle head-bob while keeping seated eyeSocket + neck-pivot orbit, VRM layers, zoomToFirstPerson, and vehicle cockpit delta-yaw", async () => {
   const charRef = createRef();
   const vehicleRef = createRef();
   const camControlsRef = createRef();
+  const seatMountRef = createRef();
   const headBoneRef = createRef();
   const eyeSocketRef = createRef();
+  const modelVisualRef = createRef();
   const mockDom = createMockDomElement();
   const firstPersonBodyMesh = new THREE.Mesh();
   firstPersonBodyMesh.layers.set(9);
@@ -122,6 +147,7 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
     perspective,
     targetRef = charRef,
     zoomToFirstPerson = false,
+    useCharacterEyeSocket = false,
   } = {}) {
     return physics(
       [
@@ -135,6 +161,11 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
         createElement(
           Ecctrl,
           { ref: charRef, position: [0, 1.2, 0] },
+          createElement("group", { ref: modelVisualRef, name: "AvatarModel" }),
+        ),
+        createElement(
+          "group",
+          { ref: seatMountRef, position: [0, 1.2, 0] },
           createElement(
             "group",
             { ref: headBoneRef, name: "Head", position: [0, 0.55, 0] },
@@ -161,6 +192,9 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
           tpsMinDistance: 1.6,
           target: targetRef,
           eyeSocket: eyeSocketRef,
+          useCharacterEyeSocket,
+          eyeOffset: 0.62,
+          hideModelInFirstPerson: modelVisualRef,
           firstPersonLayer: 9,
           thirdPersonOnlyLayer: 10,
           colliderMeshes: [new THREE.Mesh()],
@@ -171,11 +205,13 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
     );
   }
 
-  // 1. Mount in FPS mode on character
+  // 1. Mount in FPS mode on character (`EcctrlHandle`)
   const scene = await mount(rigScene({ perspective: "fps", targetRef: charRef }));
-  await scene.advance(30);
+  await scene.advance(45);
   const controls = camControlsRef.current;
 
+  assert.equal(charRef.current.lockForward, true, "FPS auto-syncs target.setLockForward(true) on EcctrlHandle");
+  assert.equal(modelVisualRef.current.visible, false, "hideModelInFirstPerson hides character model in FPS");
   assert.ok(controls.minDistance >= 1e-4, `FPS minDistance stays >= 1e-4 (got ${controls.minDistance})`);
   assert.ok(controls._spherical.radius >= 1e-4, `FPS _spherical.radius stays >= 1e-4 (got ${controls._spherical.radius})`);
   assert.equal(controls.smoothTime, 0, "FPS sets smoothTime = 0 for zero translation lag");
@@ -186,7 +222,21 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
   assert.equal(camera.layers.test(firstPersonBodyMesh.layers), true, "FPS renders headless firstPersonLayer mesh");
   assert.equal(camera.layers.test(thirdPersonHeadMesh.layers), false, "FPS culls thirdPersonOnlyLayer head mesh");
 
-  // Align camera look with character +Z and verify exact 0.000 m eyeSocket placement even after controls.update(1/60)
+  // Standing FPS idle stability: oscillate animated Head bone by +/-0.05 m while eyeSocket is passed —
+  // on-foot camera must stay pinned to capsule origin + up * eyeOffset with 0.000 m animation wobble.
+  const settledCapsuleT = charRef.current.body.translation();
+  const expectedFootEye = new THREE.Vector3(settledCapsuleT.x, settledCapsuleT.y + 0.62, settledCapsuleT.z);
+  headBoneRef.current.position.set(0.04, 0.59, -0.03);
+  await scene.advance(1);
+  assert.ok(
+    camera.position.distanceTo(expectedFootEye) < 1e-4,
+    `on-foot FPS ignores animated head eyeSocket wobble and holds exact capsule + eyeOffset (err=${camera.position.distanceTo(expectedFootEye)})`,
+  );
+  headBoneRef.current.position.set(0, 0.55, 0);
+
+  // Target Object3D seat mount (transition/seated rig): eyeSocket + neck-pivot shoulder-check orbit are live
+  await scene.update(rigScene({ perspective: "fps", targetRef: seatMountRef }));
+  await scene.advance(2);
   controls.rotateTo(Math.PI, Math.PI / 2, false);
   await scene.advance(1);
   const eyeWorld = new THREE.Vector3();
@@ -195,7 +245,7 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
   controls.update(1 / 60);
   assert.ok(
     camera.position.distanceTo(eyeWorld) < 1e-6,
-    `FPS camera stays locked to exact 0.000 m eyeSocket world pos even across controls.update(dt) (err=${camera.position.distanceTo(eyeWorld)})`,
+    `seated Object3D FPS camera stays locked to exact 0.000 m eyeSocket world pos across controls.update(dt) (err=${camera.position.distanceTo(eyeWorld)})`,
   );
 
   // Rotate look 90 degrees left (shoulder check): camera position orbits around Head bone center
@@ -209,9 +259,11 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
     `90-deg shoulder check orbits eye around head pivot (offset=${offsetFromHead.toArray().map((n) => n.toFixed(3))})`,
   );
 
-  // 2. Switch to TPS mode: verify layers toggle, TOUCH_DOLLY enabled (no TRUCK), and orbit boom distance
+  // 2. Switch to TPS mode on character: verify lockForward auto-clears, model restores visible, layers toggle, and boom distance restores
   await scene.update(rigScene({ perspective: "tps", targetRef: charRef }));
   await scene.advance(5);
+  assert.equal(charRef.current.lockForward, false, "TPS auto-syncs target.setLockForward(false) on EcctrlHandle");
+  assert.equal(modelVisualRef.current.visible, true, "hideModelInFirstPerson restores character model visible in TPS");
   assert.ok(camera.layers.isEnabled(0) && camera.layers.isEnabled(10), "TPS enables layer 0 and thirdPersonOnlyLayer (10)");
   assert.equal(camera.layers.isEnabled(9), false, "TPS disables firstPersonLayer (9)");
   assert.equal(camera.layers.test(thirdPersonHeadMesh.layers), true, "TPS renders full thirdPersonOnlyLayer mesh");
@@ -225,6 +277,7 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
   controls.dollyTo(0.3, false);
   await scene.advance(2);
   assert.equal(perspectiveChanges.at(-1), "fps", "dollying below firstPersonThreshold transitions to fps");
+  assert.equal(charRef.current.lockForward, true, "dolly-into-FPS auto-syncs lockForward=true");
   assert.equal(camera.layers.isEnabled(9), true);
 
   const ACTION = controls.constructor.ACTION;
@@ -245,6 +298,7 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
   });
   await scene.advance(2);
   assert.equal(perspectiveChanges.at(-1), "tps", "DOM wheel-out transitions back to tps when mouseButtons.wheel === ACTION.DOLLY");
+  assert.equal(charRef.current.lockForward, false, "wheel-out to TPS auto-syncs lockForward=false");
   assert.ok(controls.distance >= 1.55, `wheel-out restores tpsMinDistance (${controls.distance})`);
 
   // Programmatic dolly(-1) in fps transitions back to tps
@@ -261,7 +315,6 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
   await scene.update(rigScene({ perspective: "fps", targetRef: vehicleRef }));
   await scene.advance(5);
   const azBeforeTurn = controls.azimuthAngle;
-  // Simultaneous +15 deg driver freelook AND +30 deg vehicle chassis yaw -> total +45 deg
   controls.rotate(Math.PI / 12, 0, false);
   const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 6);
   vehicleRef.current.body.setRotation(yawQuat, true);
@@ -287,4 +340,130 @@ test("camera: native FPS + TPS rig handles eyeSocket + neck-pivot orbit, VRM lay
 
   await scene.unmount();
   assert.equal(camera.layers.mask, 1, "unmounting EcctrlCameraControls restores original camera.layers.mask");
+});
+
+test("camera: unified lookRadiansPerPixel across Pointer Lock + drag, multi-event pointermove accumulation, resize invariance, useInputStore lookSensitivity/invertY, and rotating platform follow", async () => {
+  useInputStore.getState().resetBindings();
+  const mockDom = createMockDomElement(1280, 720);
+  const camControlsRef = createRef();
+  const charRef = createRef();
+  const platformRef = createRef();
+  let r3fSetSize = null;
+  function GrabSetSize() {
+    r3fSetSize = useThree((s) => s.setSize);
+    return null;
+  }
+
+  const scene = await mount(
+    physics(
+      [
+        createElement(GrabSetSize),
+        createElement(TimeControl, { paused: false, timeScale: 1 }),
+        createElement(
+          RigidBody,
+          {
+            ref: platformRef,
+            type: "kinematicVelocity",
+            colliders: false,
+            position: [0, -0.5, 0],
+          },
+          createElement(CuboidCollider, { args: [50, 0.5, 50] }),
+        ),
+        createElement(Ecctrl, { ref: charRef, position: [0, 1.0, 0] }),
+        createElement(EcctrlCameraControls, {
+          ref: camControlsRef,
+          domElement: mockDom,
+          makeDefault: true,
+          perspective: "fps",
+          target: charRef,
+          pointerLockOnClick: "fps",
+        }),
+      ],
+      { gravity: [0, -9.81, 0] },
+    ),
+  );
+
+  await scene.advance(30);
+  const controls = camControlsRef.current;
+  controls.rotateTo(0, Math.PI / 2, false);
+  await scene.advance(1);
+
+  // 1. Click canvas in FPS -> auto locks pointer; 3 intra-frame pointermove events accumulate without dropping samples
+  await act(async () => {
+    const click = new Event("click");
+    click.button = 0;
+    mockDom.dispatchEvent(click);
+  });
+  assert.equal(controls.isPointerLocked, true, "pointerLockOnClick='fps' locks pointer on primary canvas click");
+
+  const startAz = controls.azimuthAngle;
+  const startPol = controls.polarAngle;
+  for (let i = 0; i < 3; i++) {
+    const ev = new Event("pointermove");
+    ev.movementX = 50; // total +150 px right -> -150 * 0.004 = -0.6 rad azimuth
+    ev.movementY = 20; // total +60 px down -> +60 * 0.004 = +0.24 rad polar (pitches downward in Three.js spherical phi!)
+    mockDom.ownerDocument.dispatchEvent(ev);
+  }
+  await scene.advance(1);
+  const expectedAzDelta = -150 * DEFAULT_LOOK_RADIANS_PER_PIXEL;
+  const expectedPolDelta = 60 * DEFAULT_LOOK_RADIANS_PER_PIXEL;
+  assert.ok(
+    Math.abs((controls.azimuthAngle - startAz) - expectedAzDelta) < 1e-5,
+    `3 intra-frame pointermove events accumulate exact horizontal rad/px (got ${controls.azimuthAngle - startAz}, expected ${expectedAzDelta})`,
+  );
+  assert.ok(
+    Math.abs((controls.polarAngle - startPol) - expectedPolDelta) < 1e-5,
+    `equal horizontal & vertical sensitivity (got ${controls.polarAngle - startPol}, expected ${expectedPolDelta})`,
+  );
+
+  // 2. Resize R3F viewport from 720 px -> 1440 px height: drag _rotateInternal & pointer lock stay invariant in rad/px
+  // Note: `camera-controls` defines `_rotateInternal(deltaX, deltaY)` with `deltaX = lastDrag.x - current.x`,
+  // so moving mouse RIGHT (+100 px) produces `deltaX = -100`, rotating `theta` by `-100 * rad/px` —
+  // whereas moving mouse DOWN (+50 px) produces `deltaY = -50`, which in Three.js spherical `phi` (0 at +Y top pole, PI at -Y bottom pole)
+  // INCREASES `phi` (`+50 * rad/px` to pitch downward, or `-50 * rad/px` when `invertY` is true).
+  act(() => {
+    mockDom.clientHeight = 1440;
+    r3fSetSize(2560, 1440);
+  });
+  await scene.advance(2);
+  const azBeforeResizeCheck = controls.azimuthAngle;
+  controls._rotateInternal(-100, 0);
+  await scene.advance(1);
+  const dragDelta = controls.azimuthAngle - azBeforeResizeCheck;
+  assert.ok(
+    Math.abs(dragDelta - -100 * DEFAULT_LOOK_RADIANS_PER_PIXEL) < 1e-5,
+    `native drag _rotateInternal matches exact ${DEFAULT_LOOK_RADIANS_PER_PIXEL} rad/px after 2x viewport resize (got ${dragDelta})`,
+  );
+
+  // 3. Transient `useInputStore` `lookSensitivity` (2.0) and `invertY` (true) apply immediately with zero re-renders
+  useInputStore.getState().setTuning({ lookSensitivity: 2.0, invertY: true });
+  const azBeforeTune = controls.azimuthAngle;
+  const polBeforeTune = controls.polarAngle;
+  const tunedEv = new Event("pointermove");
+  tunedEv.movementX = 25;
+  tunedEv.movementY = 25;
+  mockDom.ownerDocument.dispatchEvent(tunedEv);
+  await scene.advance(1);
+  assert.ok(
+    Math.abs((controls.azimuthAngle - azBeforeTune) - (-25 * DEFAULT_LOOK_RADIANS_PER_PIXEL * 2)) < 1e-5,
+    "useInputStore lookSensitivity=2 doubles horizontal rad/px transiently",
+  );
+  assert.ok(
+    Math.abs((controls.polarAngle - polBeforeTune) - (-25 * DEFAULT_LOOK_RADIANS_PER_PIXEL * 2)) < 1e-5,
+    "useInputStore invertY=true flips vertical pitch sign transiently",
+  );
+  useInputStore.getState().resetBindings();
+  controls.unlockPointer();
+  assert.equal(controls.isPointerLocked, false, "unlockPointer exits pointer lock cleanly");
+
+  // 4. Rotating kinematic platform carries FPS camera yaw automatically via `followCharacterPlatform`
+  const azBeforeSpin = controls.azimuthAngle;
+  platformRef.current.setAngvel({ x: 0, y: 1.0, z: 0 }, true);
+  await scene.advance(30); // 0.5 s at 1.0 rad/s -> +0.5 rad platform rotation
+  assert.ok(
+    Math.abs((controls.azimuthAngle - azBeforeSpin) - 0.5) < 0.06,
+    `standing on rotating platform carries FPS camera yaw by turnOnYQuat (delta=${(controls.azimuthAngle - azBeforeSpin).toFixed(3)} rad)`,
+  );
+
+  await scene.unmount();
 });

@@ -6,7 +6,7 @@
 [![r3f](https://img.shields.io/badge/react--three--fiber-9.4+-111111)](https://github.com/pmndrs/react-three-fiber)
 [![rapier](https://img.shields.io/badge/react--three--rapier-2.2+-111111)](https://github.com/pmndrs/react-three-rapier)
 
-The [fork API reference](./docs/api-reference.md) (`@pinkaphant/ecctrl@2.0.4-beta.25`) ships with this package. It covers partial input, proportional analog locomotion, W3C Standard Gamepad helpers, native FPS/TPS camera modes, synchronous resets, the controller modes and live wheel refs.
+The [fork API reference](./docs/api-reference.md) (`@pinkaphant/ecctrl@2.0.4-beta.26`) ships with this package. It covers partial input, proportional analog locomotion, W3C Standard Gamepad helpers, native FPS/TPS camera modes with unified Pointer Lock + drag mouse look, `<EcctrlOccupant>` (`<EcctrlDriver>`) multi-seat driver & passenger vehicle possession and door transitions, multi-vehicle breakaway `ImpulseJoint` controllers, synchronous resets, the controller modes and live wheel refs.
 
 Physics-driven character, vehicle, drone, and custom-gravity controllers for React Three Fiber and Rapier.
 
