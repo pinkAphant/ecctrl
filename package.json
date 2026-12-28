@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/ecctrl",
-  "version": "2.0.4-beta.25",
+  "version": "2.0.4-beta.28",
   "author": "Erdong Chen",
   "contributors": [
     "Nat Howard"
@@ -26,11 +26,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pmndrs/ecctrl.git"
+    "url": "git+https://github.com/pinkAphant/ecctrl.git"
   },
-  "homepage": "https://github.com/pmndrs/ecctrl",
+  "homepage": "https://github.com/pinkAphant/ecctrl",
   "bugs": {
-    "url": "https://github.com/pmndrs/ecctrl/issues"
+    "url": "https://github.com/pinkAphant/ecctrl/issues"
   },
   "files": [
     "dist",
@@ -110,30 +110,32 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@dimforge/rapier3d-compat": "^0.19.2",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.6.1",
-    "@react-three/rapier": "^2.2.0",
-    "@react-three/test-renderer": "^9.1.1",
+    "@dimforge/rapier3d-compat": "npm:@pinkaphant/rapier3d-simd-compat@0.21.1",
+    "@react-three/drei": "11.0.0-alpha.8",
+    "@react-three/fiber": "10.0.0-beta.1",
+    "@react-three/rapier": "npm:@pinkaphant/react-three-rapier@2.2.1",
+    "@react-three/test-renderer": "10.0.0-beta.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@vitejs/plugin-react": "^6.0.2",
     "leva": "^0.10.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "three": "^0.184.0",
+    "three": "0.188.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.16"
   },
   "peerDependencies": {
-    "@react-three/drei": ">=10.7",
-    "@react-three/fiber": ">=9.4",
+    "@dimforge/rapier3d-compat": ">=0.21.0",
+    "@react-three/drei": "^11.0.0-alpha.0 || ^11.0.0-beta.0 || >=11.0.0",
+    "@react-three/fiber": "^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0",
     "@react-three/rapier": ">=2.2.0",
     "leva": ">=0.10.1",
-    "react": ">=19.2.7",
-    "react-dom": ">=19.2.7",
-    "three": ">=0.184.0"
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0",
+    "three": ">=0.188.0"
   },
   "peerDependenciesMeta": {
     "@react-three/drei": {

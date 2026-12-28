@@ -1,4 +1,4 @@
-import * as THREE from "three"
+import * as THREE from "three/webgpu"
 import { useCallback, useRef } from "react"
 
 const CUSTOM_GRAVITY_VALUE = 9.81

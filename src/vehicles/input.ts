@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { clamp } from "three/src/math/MathUtils.js";
+import { clamp } from "../shared/Math";
 import type { VehicleInput } from "./types";
 
 // One signed axis per command. Keyboard and stick input can reinforce or cancel.

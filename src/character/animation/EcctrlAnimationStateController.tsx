@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { useFrame } from "@react-three/fiber";
 import { useRef, type RefObject } from "react";
 import type { EcctrlHandle } from "../Ecctrl";

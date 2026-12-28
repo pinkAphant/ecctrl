@@ -9,7 +9,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import type { RefObject } from "react";
-import { clamp } from "three/src/math/MathUtils.js";
+import { clamp } from "../shared/Math";
 
 type TimeControlValue = number | RefObject<number>
 

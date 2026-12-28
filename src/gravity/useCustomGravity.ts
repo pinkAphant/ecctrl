@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import type { RapierRigidBody } from "@react-three/rapier";

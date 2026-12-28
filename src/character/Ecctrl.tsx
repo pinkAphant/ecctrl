@@ -6,15 +6,15 @@
  * SPDX-License-Identifier: MIT
  */
 
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
 import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@react-three/rapier";
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, useEffect } from "react";
 import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat";
-import { clamp } from "three/src/math/MathUtils.js";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData } from "../curves/CurveLUT";
-import { createSlerpVec3 } from "../shared/Math";
+import { clamp, createSlerpVec3 } from "../shared/Math";
+import { createDebugSolidNodeMaterial, createDebugTranslucentNodeMaterial } from "../shared/debugMaterials";
 import type { EcctrlUserDataType, ForwardRefComponent } from "../shared/types";
 import type { MovementInput, ReadonlyMovementInput } from "./types";
 import * as COLOR from "../shared/constants/Color";
@@ -153,6 +153,9 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     inputMagnitude.current = 0;
     inputDir.current.set(0, 0, 0);
     localMoveDir.current.set(0, 0, 0);
+    moveImpulse.current.set(0, 0, 0);
+    dragFrictionImpulse.current.set(0, 0, 0);
+    floatingImpulse.current.set(0, 0, 0);
   }, [])
   const setLockForward = useCallback((lock: boolean) => {
     if (lock && !isLockForward.current) sleepingLookFwd.current.set(0, 0, 0);
@@ -162,6 +165,12 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     if (lockForward && !isLockForward.current) sleepingLookFwd.current.set(0, 0, 0);
     isLockForward.current = lockForward;
   }, [lockForward]);
+  React.useLayoutEffect(() => {
+    if (enable) return;
+    moveImpulse.current.set(0, 0, 0);
+    dragFrictionImpulse.current.set(0, 0, 0);
+    floatingImpulse.current.set(0, 0, 0);
+  }, [enable]);
   const setForwardDir = useCallback((dir: THREE.Vector3) => forwardDirection.current.copy(dir), [])
   useImperativeHandle(ref, () => ({
     get body() { return characterRef.current! },
@@ -359,26 +368,26 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     return {
       forwardRingGeo: new THREE.RingGeometry(capsuleRadius * 2, capsuleRadius * 2.1, 32),
       forwardPointerGeo: new THREE.PlaneGeometry(capsuleRadius / 2, capsuleRadius / 2),
-      forwardIndicatorMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_AZURE, side: THREE.DoubleSide }),
+      forwardIndicatorMat: createDebugSolidNodeMaterial(COLOR.EC_AZURE, THREE.DoubleSide),
 
       rayCastGeo: new THREE.CircleGeometry(groundDetection === "rayCast" ? rayRadius / 2 : rayRadius, 12),
-      rayCastMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_PURPLE, side: THREE.DoubleSide, transparent: true, opacity: 0.5 }),
+      rayCastMat: createDebugTranslucentNodeMaterial(COLOR.EC_PURPLE, 0.5, THREE.DoubleSide),
       standingGeo: new THREE.OctahedronGeometry(rayRadius / 2, 3),
-      standingMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_MED_PURPLE, transparent: true, opacity: 0.5 }),
+      standingMat: createDebugTranslucentNodeMaterial(COLOR.EC_MED_PURPLE, 0.5),
 
       movePointerGeo: new THREE.OctahedronGeometry(capsuleRadius / 3, 0),
       moveRingGeo: new THREE.RingGeometry(capsuleRadius * 1.5, capsuleRadius * 2, 32),
-      moveIndicatorMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_BLUE, side: THREE.DoubleSide, transparent: true, opacity: 0.5 }),
+      moveIndicatorMat: createDebugTranslucentNodeMaterial(COLOR.EC_BLUE, 0.5, THREE.DoubleSide),
 
       modelPointerGeo: new THREE.OctahedronGeometry(capsuleRadius / 3, 0),
       modelRingGeo: new THREE.RingGeometry(capsuleRadius * 1, capsuleRadius * 1.5, 32),
       modelCapGeo: new THREE.SphereGeometry(capsuleRadius, 12, 8, 0, Math.PI, 0),
-      modelIndicatorMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_CORNFLOWER_BLUE, side: THREE.DoubleSide, transparent: true, opacity: 0.5 }),
-      modelCapMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_CORNFLOWER_BLUE, transparent: true, opacity: 0.5 }),
+      modelIndicatorMat: createDebugTranslucentNodeMaterial(COLOR.EC_CORNFLOWER_BLUE, 0.5, THREE.DoubleSide),
+      modelCapMat: createDebugTranslucentNodeMaterial(COLOR.EC_CORNFLOWER_BLUE, 0.5),
 
-      xAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_GREEN, transparent: true, opacity: 1 }),
-      yAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_BLUE, transparent: true, opacity: 1 }),
-      zAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_RED, transparent: true, opacity: 1 }),
+      xAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_GREEN),
+      yAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_BLUE),
+      zAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_RED),
     };
   }, [debug, capsuleRadius, rayRadius, groundDetection]);
 
@@ -752,7 +761,10 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
    * Friction on character function
    */
   const applyFriction = useCallback((body: RapierRigidBody, fpsCorr: number) => {
-    if (!rayHitBody.current || !isOnGround.current) return
+    if (!rayHitBody.current || !isOnGround.current) {
+      dragFrictionImpulse.current.set(0, 0, 0)
+      return
+    }
     // Apply friction impulse, I = m * Δv * frictionCoef    
     dragFrictionImpulse.current.copy(relativeVelOnPlane.current).negate().multiplyScalar(body.mass() * slideFrictionCoef.current * clamp(decDeltaTime, 0, 1))
     body.applyImpulse(dragFrictionImpulse.current.multiplyScalar(fpsCorr), false);
@@ -823,8 +835,13 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
 
       // Compute moving object angular velocity turn quaternion
       movingObjectAngularVelocityValue.current = movingObjectAngularVelocity.current.length()
-      movingObjectAngularVelocityAxis.current.copy(movingObjectAngularVelocity.current).normalize()
-      turnOnYQuat.current.setFromAxisAngle(movingObjectAngularVelocityAxis.current, movingObjectAngularVelocityValue.current * world.timestep)
+      if (movingObjectAngularVelocityValue.current > 1e-8) {
+        movingObjectAngularVelocityAxis.current.copy(movingObjectAngularVelocity.current).divideScalar(movingObjectAngularVelocityValue.current)
+        turnOnYQuat.current.setFromAxisAngle(movingObjectAngularVelocityAxis.current, movingObjectAngularVelocityValue.current * world.timestep)
+      } else {
+        movingObjectAngularVelocityAxis.current.set(0, 1, 0)
+        turnOnYQuat.current.identity()
+      }
     } else {
       isOnMovingObject.current = false;
       movingObjectVelocity.current.set(0, 0, 0);
@@ -943,7 +960,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
 
     // Floating shape cast indicator
     if (rayStartRef.current && rayEndRef.current && rayTriggerRef.current && rayStableRef.current && standingPointRef.current) {
-      const debugStableDistance = groundDetection === "rayCast" ? rayRadius * 2 + floatHeight : rayRadius + groundFloatingDistance.current
+      const debugStableDistance = groundDetection === "rayCast" ? rayRadius * 2 + floatHeight : rayRadius + floatHeight
       rayStartRef.current.position.copy(rayOrigin.current)
       rayStartRef.current.quaternion.setFromUnitVectors(fixedZAxis, referenceUpAxis)
 
@@ -969,8 +986,14 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     // Current moving velocity arrow helper
     if (currVelArrowRef.current) {
       currVelArrowRef.current.position.copy(currentPos.current)
-      currVelArrowRef.current.setDirection(currVelDir.current.copy(relativeVel.current).normalize())
-      currVelArrowRef.current.setLength(relativeVel.current.length() / (runActive.current ? maxRunVel : maxWalkVel))
+      const speed = relativeVel.current.length()
+      const refSpeed = Math.max(runActive.current ? maxRunVel : maxWalkVel, 1e-6)
+      if (speed > 1e-6) {
+        currVelArrowRef.current.setDirection(currVelDir.current.copy(relativeVel.current).divideScalar(speed))
+        currVelArrowRef.current.setLength(speed / refSpeed)
+      } else {
+        currVelArrowRef.current.setLength(0)
+      }
     }
 
   }, [fixedOrigin, fixedZAxis, referenceUpAxis, groundDetection, rayLength, rayRadius, floatHeight, rayHitForgiveness, maxRunVel, maxWalkVel])
@@ -1035,7 +1058,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       characterZAxis.current.set(0, 0, 1).applyQuaternion(currentQuat.current)
       if (upAxis.current.lengthSq() < 1e-8) {
         currentPos.current.copy(characterBody.translation())
-        referenceGravity.current.copy(enableCustomGravity ? gravityField(currentPos.current) : world.gravity)
+        referenceGravity.current.copy(enableCustomGravity ? useCustomGravity.getState().gravityField(currentPos.current) : world.gravity)
         if (referenceGravity.current.lengthSq() > 1e-12) {
           upAxis.current.copy(referenceGravity.current).normalize().negate()
         } else {
@@ -1073,6 +1096,9 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       inputMagnitude.current = 0
       inputDir.current.set(0, 0, 0)
       localMoveDir.current.set(0, 0, 0)
+      moveImpulse.current.set(0, 0, 0)
+      dragFrictionImpulse.current.set(0, 0, 0)
+      floatingImpulse.current.set(0, 0, 0)
       return
     }
 
@@ -1082,9 +1108,10 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     updateCharacterInfo(characterBody)
 
     /**
-     * Update gravity value & direction, and then apply gravity
+     * Update gravity value & direction, apply gravity, and refresh zero-gravity state before autoBalance
      */
     updateGravityInfo(characterBody)
+    zeroGravityDetect()
 
     // Update input direction after gravity/up-axis refresh so slope and movement use current-frame input.
     updateForwardDirection()
@@ -1140,11 +1167,6 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
     slopeDetect()
 
     /**
-     * Detect is character under zero gravity condition
-     */
-    zeroGravityDetect()
-
-    /**
      * Detect if character is falling
      */
     fallDetect()
@@ -1153,6 +1175,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
      * Apply drag force if character is not moving
      */
     if (!hasMoveInput) applyFriction(characterBody, frameRateCorrection)
+    else dragFrictionImpulse.current.set(0, 0, 0)
 
     /**
      * Apply dynamic character gravity scale base on different conditions: grounded/jumpUp/fall/exceed-fall-max-vel
@@ -1172,6 +1195,7 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
       // Camera based movement always turn character to camera forward direction
       if (!isZeroGravity.current) turnCharacter(characterBody, forwardDirection.current, frameRateCorrection)
       if (hasMoveInput) moveCharacter(characterBody, run, frameRateCorrection)
+      else moveImpulse.current.set(0, 0, 0)
       // Keep last input direction same as forward direction
       lastInputDir.current.copy(forwardDirection.current)
     } else {
@@ -1182,10 +1206,21 @@ const Ecctrl: ForwardRefComponent<EcctrlProps, EcctrlHandle> = /* @__PURE__ */ f
         moveCharacter(characterBody, run, frameRateCorrection)
         lastInputDir.current.copy(inputDir.current)
       } else {
+        moveImpulse.current.set(0, 0, 0)
         // If no last input, keep character facing forward direction
         if (lastInputDir.current.lengthSq() === 0) lastInputDir.current.copy(characterZAxis.current);
-        // If there is no input, keep character at last input direction or with moving platform angvel
-        if (!isZeroGravity.current) turnCharacter(characterBody, (isOnMovingObject.current && followPlatform) ? lastInputDir.current.applyQuaternion(turnOnYQuat.current) : lastInputDir.current, frameRateCorrection)
+        // If there is no input, keep character at last input direction or with moving platform angvel projected onto the horizontal plane
+        if (isOnMovingObject.current && followPlatform) {
+          lastInputDir.current.applyQuaternion(turnOnYQuat.current).projectOnPlane(referenceUpAxis)
+          if (lastInputDir.current.lengthSq() > 1e-8) {
+            lastInputDir.current.normalize()
+          } else {
+            lastInputDir.current.copy(characterZAxis.current).projectOnPlane(referenceUpAxis).normalize()
+          }
+        }
+        if (!isZeroGravity.current && lastInputDir.current.lengthSq() > 1e-8) {
+          turnCharacter(characterBody, lastInputDir.current, frameRateCorrection)
+        }
         // Keep moving direction same as last input direction
         movingDirection.current.copy(lastInputDir.current)
       }

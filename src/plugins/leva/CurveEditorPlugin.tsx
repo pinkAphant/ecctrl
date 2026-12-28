@@ -567,7 +567,7 @@ const CurveEditorCanvasComponent = () => {
             <br />
             {/* Numeric controls mirror the canvas state for precise editing. */}
             <Row input>
-                <Label>Smaples</Label>
+                <Label>Samples</Label>
                 <CurveVectorInput
                     id={id}
                     value={{ samples: samples }}
@@ -728,8 +728,8 @@ export const CurveEditorPlugin = createPlugin<CurveInput, CurveValue, CurveSetti
             points: rawPoints.map(p => ({
                 x: getSetting(p.x, 0, 1, 0.01),
                 y: getSetting(p.y, 0, 1, 0.01),
-                r_in: getSetting(p.r_in, -Math.PI / 2, Math.PI / 2, 0.01),
-                r_out: getSetting(p.r_out, -Math.PI / 2, Math.PI / 2, 0.01),
+                r_in: getSetting(p.r_in, -1.56, 1.56, 0.01),
+                r_out: getSetting(p.r_out, -1.56, 1.56, 0.01),
                 w_in: getSetting(p.w_in, 0, 3, 0.01),
                 w_out: getSetting(p.w_out, 0, 3, 0.01),
             }))

@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { clamp } from "three/src/math/MathUtils.js";
+import { clamp } from "../shared/Math";
 import { resolveThrottleCommand, inputAxis } from "./input";
 import type { VehicleInput } from "./types";
 

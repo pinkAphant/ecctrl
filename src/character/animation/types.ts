@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-import type * as THREE from "three";
+import type * as THREE from "three/webgpu";
 import type { EcctrlHandle } from "../Ecctrl";
 
 /** States emitted by the default resolver. */

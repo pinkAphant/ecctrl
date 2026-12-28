@@ -1,5 +1,5 @@
-import * as THREE from "three";
-import { useGLTF, useKeyboardControls } from "@react-three/drei";
+import * as THREE from "three/webgpu";
+import { useGLTF, useKeyboardControls } from "@react-three/drei/webgpu";
 import { Ecctrl, EcctrlAnimationStateController, type EcctrlHandle } from "../src";
 import { EcctrlCameraControls, type EcctrlCameraControlsHandle } from "../src/camera";
 import { useButtonStore, useJoystickStore } from "../src/input";
@@ -13,6 +13,7 @@ import { BallCollider, CuboidCollider, CylinderCollider, MeshCollider } from "@r
 import { CapsuleCahracterModel } from "./CapsuleCharacterModel";
 import { type GLTF } from 'three-stdlib'
 import { useControlStore } from "./store/useControlStore";
+import { createTslWorldGridMaterial } from "./tslMaterials";
 
 type EcctrlWrapperProps = {
     paused?: boolean;
@@ -80,10 +81,14 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
     useEffect(() => () => setVehicleAccessTarget(null), [setVehicleAccessTarget])
 
     /**
-     * Vehicle models GLTF
+     * Vehicle models GLTF (upgraded to TSL MeshStandardNodeMaterial)
      */
     const vehicleModels = useGLTF('/vehicles.glb') as unknown as GLTFResult
-    vehicleModels.materials.GridTexture.side = THREE.FrontSide;
+    const vehicleGridMaterial = useMemo(
+        () => createTslWorldGridMaterial(vehicleModels.materials.GridTexture, "#ffffff", { gridScale: 2.0 }),
+        [vehicleModels.materials.GridTexture]
+    );
+    useEffect(() => () => vehicleGridMaterial.dispose(), [vehicleGridMaterial]);
 
     /**
      * Character exit transform calculation function
@@ -249,14 +254,10 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
      * Inactive vehicles get no per frame input, so release whatever they were last holding
      */
     useEffect(() => {
-        const idleCar = { forward: false, backward: false, steerLeft: false, steerRight: false, brake: false, joystickL: { x: 0, y: 0 } }
-        if (activeController !== "vehicle1") vehicle1Ref.current?.setMovement(idleCar)
-        if (activeController !== "vehicle2") vehicle2Ref.current?.setMovement(idleCar)
-        if (activeController !== "vehicle3") vehicle3Ref.current?.setMovement({
-            throttleUp: false, throttleDown: false, yawLeft: false, yawRight: false,
-            pitchForward: false, pitchBackward: false, rollLeft: false, rollRight: false,
-            joystickL: { x: 0, y: 0 }, joystickR: { x: 0, y: 0 },
-        })
+        if (activeController !== "ecctrl") ecctrlRef.current?.resetMovement()
+        if (activeController !== "vehicle1") vehicle1Ref.current?.resetMovement()
+        if (activeController !== "vehicle2") vehicle2Ref.current?.resetMovement()
+        if (activeController !== "vehicle3") vehicle3Ref.current?.resetMovement()
     }, [activeController])
 
     /**
@@ -511,7 +512,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             Flip: button(() => {
                 if (!vehicle2Ref.current) return
                 const rotZ180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
-                vehicle2Ref.current.body.setRotation(vehicle2Ref.current.currQuat.multiply(rotZ180), true);
+                vehicle2Ref.current.body.setRotation(vehicle2Ref.current.currQuat.clone().multiply(rotZ180), true);
             }),
             enable: true,
             canSleep: true,
@@ -617,7 +618,7 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             Flip: button(() => {
                 if (!vehicle3Ref.current) return
                 const rotZ180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
-                vehicle3Ref.current.body.setRotation(vehicle3Ref.current.currQuat.multiply(rotZ180), true);
+                vehicle3Ref.current.body.setRotation(vehicle3Ref.current.currQuat.clone().multiply(rotZ180), true);
             }),
             enable: true,
             canSleep: true,
@@ -882,48 +883,50 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
             <EcctrlCameraControls ref={cameraControlsRef} makeDefault minPolarAngle={0.1} maxPolarAngle={Math.PI - 0.1} smoothTime={smoothTime} colliderMeshes={cameraCollisionMeshes.current} />
 
             {/* Ecctrl character controls*/}
-            {activeController === "ecctrl" && <Ecctrl
-                ref={ecctrlRef}
-                {...EcctrlDebugSettings}
-                groundDetection={ecctrlGroundDetection}
-                enable={!paused && EcctrlDebugSettings.enable}
-                position={respawnPos}
-                rotation={respawnRot}
-                userData={{ ecctrl: { excludeVehicleRay: true } }}
-            >
+            {activeController === "ecctrl" && <>
+                <Ecctrl
+                    ref={ecctrlRef}
+                    {...EcctrlDebugSettings}
+                    groundDetection={ecctrlGroundDetection}
+                    enable={!paused && EcctrlDebugSettings.enable}
+                    position={respawnPos}
+                    rotation={respawnRot}
+                    userData={{ ecctrl: { excludeVehicleRay: true } }}
+                >
+                    {animatedCharacter
+                        ? <AnimatedCharacterModel paused={paused || !EcctrlDebugSettings.enable} timeScale={timeScale} />
+                        : <CapsuleCahracterModel position={[0, -0.6, 0]} />
+                    }
+                </Ecctrl>
                 {animatedCharacter && <EcctrlAnimationStateController ecctrl={ecctrlRef} enabled={!paused && EcctrlDebugSettings.enable} />}
-                {animatedCharacter
-                    ? <AnimatedCharacterModel paused={paused || !EcctrlDebugSettings.enable} timeScale={timeScale} />
-                    : <CapsuleCahracterModel position={[0, -0.6, 0]} />
-                }
-            </Ecctrl>}
+            </>}
 
             {/* Ecctrl vehicle controls */}
             {/* Vehicle 1 */}
             <EcctrlVehicle ref={vehicle1Ref} {...EcctrlVehicle1Settings} carConfig={EcctrlVehicle1CarConfig} enable={!paused && EcctrlVehicle1Settings.enable} >
                 {/* Body collider */}
                 <CuboidCollider args={[1, 0.4, 2.4]} position={[0, 0.1, 0]} density={200} />
-                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleModels.materials.GridTexture} position={[0, 0.1, 0]} />
+                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleGridMaterial} position={[0, 0.1, 0]} />
                 {/* <MeshCollider type="hull" >
-                    <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleModels.materials.GridTexture} position={[0, 0.1, 0]} />
+                    <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody1.geometry} material={vehicleGridMaterial} position={[0, 0.1, 0]} />
                 </MeshCollider> */}
 
                 {/* Shape cast wheels */}
                 <ShapeCastWheel {...EcctrlVehicle1WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
                     position={[vehicle1WheelOffset.x, vehicle1WheelOffset.y, vehicle1WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle1WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
                     position={[-vehicle1WheelOffset.x, vehicle1WheelOffset.y, vehicle1WheelOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle1WheelProps} enable={!paused} driveWheel brakeWheel
                     position={[vehicle1WheelOffset.x, vehicle1WheelOffset.y, -vehicle1WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle1WheelProps} enable={!paused} driveWheel brakeWheel
                     position={[-vehicle1WheelOffset.x, vehicle1WheelOffset.y, -vehicle1WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
 
                 {/* Interactive sensor */}
@@ -948,31 +951,31 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 {/* Body collider */}
                 <CuboidCollider args={[0.8, 0.17, 1]} position={[0, 0.5, -0.6]} density={100} />
                 <CuboidCollider args={[1, 0.3, 2.4]} position={[0, 0, 0]} density={200} />
-                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody4.geometry} material={vehicleModels.materials.GridTexture} position={[0, -0.3, -0.7]} />
+                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody4.geometry} material={vehicleGridMaterial} position={[0, -0.3, -0.7]} />
                 {/* <MeshCollider type="hull">
-                    <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody4.geometry} material={vehicleModels.materials.GridTexture} position={[0, -0, 0.3]} />
+                    <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody4.geometry} material={vehicleGridMaterial} position={[0, -0, 0.3]} />
                 </MeshCollider> */}
 
                 {/* Shape cast wheels */}
                 <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
                     maxBrakeTorque={vehicle2FrontMaxBrakeTorque}
                     position={[vehicle2WheelOffset.x, vehicle2WheelOffset.y, vehicle2WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} steerWheel brakeWheel driveWheel
                     maxBrakeTorque={vehicle2FrontMaxBrakeTorque}
                     position={[-vehicle2WheelOffset.x, vehicle2WheelOffset.y, vehicle2WheelOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} brakeWheel driveWheel driveTorqueWeight={2}
                     maxBrakeTorque={vehicle2RearMaxBrakeTorque}
                     position={[vehicle2WheelOffset.x, vehicle2WheelOffset.y, -vehicle2WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 <ShapeCastWheel {...EcctrlVehicle2WheelProps} enable={!paused} brakeWheel driveWheel driveTorqueWeight={2}
                     maxBrakeTorque={vehicle2RearMaxBrakeTorque}
                     position={[-vehicle2WheelOffset.x, vehicle2WheelOffset.y, -vehicle2WheelOffset.z]} >
-                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleModels.materials.GridTexture} rotation={[0, 0, Math.PI / 2]} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R05Wheel.geometry} material={vehicleGridMaterial} rotation={[0, 0, Math.PI / 2]} />
                 </ShapeCastWheel>
                 {/* Interactive sensor */}
                 <CylinderCollider sensor args={[0.3, 1.5]} mass={0}
@@ -999,20 +1002,20 @@ export default function EcctrlWrapper({ paused = false, timeScale = 1 }: EcctrlW
                 <CylinderCollider args={[0.05, 0.65]} position={[1, -0.15, -1]} density={200} />
                 <CylinderCollider args={[0.05, 0.65]} position={[-1, -0.15, 1]} density={200} />
                 <CylinderCollider args={[0.05, 0.65]} position={[-1, -0.15, -1]} density={200} />
-                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody3.geometry} material={vehicleModels.materials.GridTexture} />
+                <mesh castShadow receiveShadow geometry={vehicleModels.nodes.VehicleBody3.geometry} material={vehicleGridMaterial} />
 
                 {/* Propellers */}
                 <ThrustPropeller {...EcctrlVehicle3PropellerProps} enable={!paused} invertTorque position={[vehicle3PropellerOffset.x, vehicle3PropellerOffset.y, vehicle3PropellerOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleGridMaterial} />
                 </ThrustPropeller>
                 <ThrustPropeller {...EcctrlVehicle3PropellerProps} enable={!paused} position={[-vehicle3PropellerOffset.x, vehicle3PropellerOffset.y, vehicle3PropellerOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleGridMaterial} />
                 </ThrustPropeller>
                 <ThrustPropeller {...EcctrlVehicle3PropellerProps} enable={!paused} position={[vehicle3PropellerOffset.x, vehicle3PropellerOffset.y, -vehicle3PropellerOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleGridMaterial} />
                 </ThrustPropeller>
                 <ThrustPropeller {...EcctrlVehicle3PropellerProps} enable={!paused} invertTorque position={[-vehicle3PropellerOffset.x, vehicle3PropellerOffset.y, -vehicle3PropellerOffset.z]}>
-                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleModels.materials.GridTexture} />
+                    <mesh castShadow geometry={vehicleModels.nodes.R065Propeller.geometry} material={vehicleGridMaterial} />
                 </ThrustPropeller>
 
                 {/* Interactive sensor */}

@@ -6,8 +6,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-import * as THREE from "three";
-import { clamp } from "three/src/math/MathUtils.js";
+import * as THREE from "three/webgpu";
+import { clamp } from "../shared/Math";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { inputAxis, resolveThrottleCommand } from "./input";
 import type { VehicleInput } from "./types";

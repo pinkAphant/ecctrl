@@ -27,6 +27,10 @@ export type CurveData = {
   samples?: number;
 };
 
+const MAX_TANGENT_RAD = Math.PI / 2 - 1e-3;
+const clampTangentRad = (rad: number) =>
+  Math.max(-MAX_TANGENT_RAD, Math.min(MAX_TANGENT_RAD, rad));
+
 /**
  * Weighted cubic Hermite curve functions.
  * Weight blends each user tangent toward the segment linear slope:
@@ -48,9 +52,9 @@ function evalHermiteSegment(p0: CurvePoint, p1: CurvePoint, x: number) {
   const h01 = -2 * t3 + 3 * t2;
   const h11 = t3 - t2;
 
-  // Convert angle (rad) -> slope (dy/dx)
-  const m0 = p0.r_out !== undefined ? Math.tan(p0.r_out) : 0;
-  const m1 = p1.r_in !== undefined ? Math.tan(p1.r_in) : 0;
+  // Convert angle (rad) -> slope (dy/dx), clamped away from ±π/2 asymptotes
+  const m0 = p0.r_out !== undefined ? Math.tan(clampTangentRad(p0.r_out)) : 0;
+  const m1 = p1.r_in !== undefined ? Math.tan(clampTangentRad(p1.r_in)) : 0;
   const w_out = p0.w_out ?? 1;
   const w_in = p1.w_in ?? 1;
   const linearSlope = (p1.y - p0.y) / dx;
@@ -82,21 +86,24 @@ function evalMultiPointCurveAtX(x: number, points: CurvePoint[]) {
 
 export function bakeCurveLUT(points: CurvePoint[], samples: number = 50): CurveLUT {
   if (points.length < 2) throw new Error("Curve needs at least 2 points");
+  const count = Number.isFinite(samples) ? Math.max(2, Math.floor(samples)) : 50;
   const sortedPoints = [...points].sort((a, b) => a.x - b.x);
   const xMin = sortedPoints[0].x;
   const xMax = sortedPoints[sortedPoints.length - 1].x;
-  const lut = new Float32Array(samples);
-  for (let i = 0; i < samples; i++) {
-    const u = i / (samples - 1);
+  const lut = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const u = i / (count - 1);
     const x = xMin + u * (xMax - xMin);
     lut[i] = evalMultiPointCurveAtX(x, sortedPoints);
   }
-  return { lut, xMin, xMax, samples };
+  return { lut, xMin, xMax, samples: count };
 }
 
 export function evaluateCurveLUT(x: number, curve: CurveLUT) {
   const { lut, xMin, xMax, samples } = curve;
-  const u = (x - xMin) / (xMax - xMin);
+  const span = xMax - xMin;
+  if (!(span > 0) || !Number.isFinite(x)) return lut[0] ?? 0;
+  const u = (x - xMin) / span;
   if (u <= 0) return lut[0];
   if (u >= 1) return lut[samples - 1];
   const f = u * (samples - 1);

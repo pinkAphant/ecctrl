@@ -1,10 +1,11 @@
-import * as THREE from 'three'
-import { useMemo, useRef, type RefObject } from 'react'
-import { useGLTF } from '@react-three/drei'
+import * as THREE from 'three/webgpu'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
+import { useGLTF } from '@react-three/drei/webgpu'
 import { type GLTF } from 'three-stdlib'
 import { useFrame, type ThreeElements } from '@react-three/fiber'
 import { CuboidCollider, CylinderCollider, InstancedRigidBodies, type RapierRigidBody, RigidBody, type InstancedRigidBodyProps, useRapier, BallCollider } from '@react-three/rapier'
 import { useCustomGravity } from '../../src/gravity'
+import { createTslWorldGridMaterial } from '../tslMaterials'
 
 type TimeScaleValue = number | RefObject<number>
 
@@ -46,15 +47,21 @@ export function TestMap({ paused = false, timeScale = 1, ...props }: ThreeElemen
     const { nodes, materials } = useGLTF('/testMap.glb') as unknown as GLTFResult
     materials.GridTexture.side = THREE.FrontSide;
 
-    // Create material variants
+    // Create TSL NodeMaterial variants layered with a screen-derivative world metric grid
     const materialColors = ["#cce", "#dcf", "#bcc", "#bcf", "#fce", "#bbe"];
     const variantMaterials = useMemo(() => {
-        return materialColors.map(color => {
-            const mat = materials.GridTexture.clone();
-            mat.color = new THREE.Color(color);
-            return mat;
-        });
+        return materialColors.map((color, idx) =>
+            createTslWorldGridMaterial(materials.GridTexture, color, {
+                transparent: idx === 5,
+                opacity: idx === 5 ? 0.8 : 1,
+            })
+        );
     }, [materials]);
+    useEffect(() => {
+        return () => {
+            variantMaterials.forEach((mat) => mat.dispose());
+        };
+    }, [variantMaterials]);
 
     /**
      * Instanced object setup
@@ -156,38 +163,38 @@ export function TestMap({ paused = false, timeScale = 1, ...props }: ThreeElemen
             {/* Fixed hull items */}
             <RigidBody type='fixed' colliders="hull" >
                 {/* Ramps */}
-                <mesh receiveShadow geometry={nodes.Ramp10.geometry} material={variantMaterials[1]} position={[35, 0, -75]} />
-                <mesh receiveShadow geometry={nodes.Ramp20.geometry} material={variantMaterials[1]} position={[35, 0, -85]} />
-                <mesh receiveShadow geometry={nodes.Ramp30.geometry} material={variantMaterials[1]} position={[35, 0, -95]} />
-                <mesh receiveShadow geometry={nodes.Ramp45.geometry} material={variantMaterials[1]} position={[35, 0, -105]} />
+                <mesh castShadow receiveShadow geometry={nodes.Ramp10.geometry} material={variantMaterials[1]} position={[35, 0, -75]} />
+                <mesh castShadow receiveShadow geometry={nodes.Ramp20.geometry} material={variantMaterials[1]} position={[35, 0, -85]} />
+                <mesh castShadow receiveShadow geometry={nodes.Ramp30.geometry} material={variantMaterials[1]} position={[35, 0, -95]} />
+                <mesh castShadow receiveShadow geometry={nodes.Ramp45.geometry} material={variantMaterials[1]} position={[35, 0, -105]} />
             </RigidBody>
 
             {/* Fixed trimesh items */}
             <RigidBody type='fixed' colliders='trimesh' >
                 {/* Track */}
-                <mesh receiveShadow geometry={nodes.Track.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.Track.geometry} material={variantMaterials[1]} />
 
                 {/* Ramp jumps */}
-                <mesh receiveShadow geometry={nodes.RampJump.geometry} material={variantMaterials[1]} position={[-25, 0, 0]} />
-                <mesh receiveShadow geometry={nodes.RampJump.geometry} material={variantMaterials[1]} position={[25, 0, 0]} rotation-y={Math.PI} />
-                <mesh receiveShadow geometry={nodes.RampU.geometry} material={variantMaterials[1]} position={[0, 0, -135]} />
+                <mesh castShadow receiveShadow geometry={nodes.RampJump.geometry} material={variantMaterials[1]} position={[-25, 0, 0]} />
+                <mesh castShadow receiveShadow geometry={nodes.RampJump.geometry} material={variantMaterials[1]} position={[25, 0, 0]} rotation-y={Math.PI} />
+                <mesh castShadow receiveShadow geometry={nodes.RampU.geometry} material={variantMaterials[1]} position={[0, 0, -135]} />
 
                 {/* Pillar */}
-                <mesh receiveShadow geometry={nodes.Pillar10X100.geometry} material={variantMaterials[0]} position={[0, 50, 110]} />
+                <mesh castShadow receiveShadow geometry={nodes.Pillar10X100.geometry} material={variantMaterials[0]} position={[0, 50, 110]} />
             </RigidBody>
 
             {/* Fixed instanced strips */}
             <InstancedRigidBodies instances={strip01Instances} type='fixed' colliders='hull'>
-                <instancedMesh args={[nodes.Trip05X4.geometry, variantMaterials[1], strip01Instances.length]} count={strip01Instances.length} frustumCulled={false} />
+                <instancedMesh castShadow receiveShadow args={[nodes.Trip05X4.geometry, variantMaterials[1], strip01Instances.length]} count={strip01Instances.length} frustumCulled={false} />
             </InstancedRigidBodies>
             <InstancedRigidBodies instances={strip02Instances} type='fixed' colliders='cuboid'>
-                <instancedMesh args={[nodes.Box05X8.geometry, variantMaterials[1], strip02Instances.length]} count={strip02Instances.length} frustumCulled={false} />
+                <instancedMesh castShadow receiveShadow args={[nodes.Box05X8.geometry, variantMaterials[1], strip02Instances.length]} count={strip02Instances.length} frustumCulled={false} />
             </InstancedRigidBodies>
             <InstancedRigidBodies instances={strip03Instances} type='fixed' colliders='cuboid'>
-                <instancedMesh args={[nodes.Box05X8.geometry, variantMaterials[1], strip03Instances.length]} count={strip03Instances.length} frustumCulled={false} />
+                <instancedMesh castShadow receiveShadow args={[nodes.Box05X8.geometry, variantMaterials[1], strip03Instances.length]} count={strip03Instances.length} frustumCulled={false} />
             </InstancedRigidBodies>
             <InstancedRigidBodies instances={strip04Instances} type='fixed' colliders='hull'>
-                <instancedMesh args={[nodes.HalfCylinder03X8.geometry, variantMaterials[1], strip04Instances.length]} count={strip04Instances.length} frustumCulled={false} />
+                <instancedMesh castShadow receiveShadow args={[nodes.HalfCylinder03X8.geometry, variantMaterials[1], strip04Instances.length]} count={strip04Instances.length} frustumCulled={false} />
             </InstancedRigidBodies>
 
             {/* Kinematic platform 01 */}
@@ -197,31 +204,31 @@ export function TestMap({ paused = false, timeScale = 1, ...props }: ThreeElemen
 
             {/* Kinematic platform 02 */}
             <RigidBody ref={platform02Ref} type='kinematicPosition'>
-                <mesh receiveShadow geometry={nodes.Box10X10.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.Box10X10.geometry} material={variantMaterials[1]} />
             </RigidBody>
 
             {/* Kinematic rotating bar */}
             <RigidBody ref={barRef} type='kinematicPosition' colliders={false} position={[35, -4, -40]}>
                 <CylinderCollider args={[20, 5]} rotation={[Math.PI / 2, 0, 0]} />
-                <mesh receiveShadow geometry={nodes.Cylinder5X40.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.Cylinder5X40.geometry} material={variantMaterials[1]} />
             </RigidBody>
 
             {/* Kinematic rotating ball */}
             <RigidBody ref={ballRef} type='kinematicPosition' colliders={false} position={[0, 20, 0]}>
                 <BallCollider args={[10]} />
-                <mesh receiveShadow geometry={nodes.R10Ball.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.R10Ball.geometry} material={variantMaterials[1]} />
                 <mesh receiveShadow geometry={nodes.Logo.geometry} material={variantMaterials[5]} material-transparent={true} material-opacity={0.8} name='logo' />
             </RigidBody>
 
             {/* Kinematic rotating trimesh */}
             <RigidBody ref={diskRef} type='kinematicPosition' colliders="trimesh" >
-                <mesh receiveShadow geometry={nodes.CircleStair.geometry} material={variantMaterials[1]} />
-                <mesh receiveShadow geometry={nodes.CircleSlope.geometry} material={variantMaterials[1]} position={[0, 11.5, 0]} rotation-x={Math.PI} />
+                <mesh castShadow receiveShadow geometry={nodes.CircleStair.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.CircleSlope.geometry} material={variantMaterials[1]} position={[0, 11.5, 0]} rotation-x={Math.PI} />
             </RigidBody>
 
             {/* Kinematic rotating pillar jumps */}
             <RigidBody ref={pillarJumpRef} type='kinematicPosition' colliders="trimesh" position={[0, 50, 110]}>
-                <mesh receiveShadow geometry={nodes.PillarJumps.geometry} material={variantMaterials[1]} />
+                <mesh castShadow receiveShadow geometry={nodes.PillarJumps.geometry} material={variantMaterials[1]} />
             </RigidBody>
 
             {/* Dynamic seesaw */}

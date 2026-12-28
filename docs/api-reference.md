@@ -1,6 +1,6 @@
 # @pinkaphant/ecctrl API and configuration guide
 
-**`@pinkaphant/ecctrl@2.0.4-beta.25`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`. Use `joystickL.y` and direction buttons for [vehicle input](../readme.md#vehicle-input), and release controls synchronously with `resetMovement()`.
+**`@pinkaphant/ecctrl@2.0.4-beta.28`** ships this guide at `@pinkaphant/ecctrl/docs/api-reference.md`, building on upstream [`pmndrs/ecctrl`](https://github.com/pmndrs/ecctrl) by Erdong Chen and the Poimandres (`pmndrs`) React Three Fiber / Rapier ecosystem. Use `joystickL.y` and direction buttons for [vehicle input](../readme.md#vehicle-input), and release controls synchronously with `resetMovement()`.
 
 For possession changes, see [controller handoff](#controller-handoff). For held controls, see [driving input without Drei](#driving-input-without-drei).
 
@@ -30,19 +30,20 @@ import { CurveEditorPlugin } from "@pinkaphant/ecctrl/leva";
 | --- | --- |
 | `@pinkaphant/ecctrl` | `Ecctrl`, character types, animation exports, `EcctrlUserDataType` |
 | `@pinkaphant/ecctrl/vehicle` | `EcctrlVehicle`, `ShapeCastWheel`, `ThrustPropeller`, vehicle/wheel/propeller types, `resolveThrottleCommand`, `hasCarWakeInput`, water, helicopter and fixed-wing helpers |
-| `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, `useInputStore`, W3C Standard Gamepad polling, glyph metadata, radial deadzone, and `stepVirtualAxis` |
+| `@pinkaphant/ecctrl/input` | `Joystick`, `VirtualButton`, `useJoystickStore`, `useButtonStore`, W3C Standard Gamepad polling, glyph metadata, radial deadzone, and `stepVirtualAxis` |
 | `@pinkaphant/ecctrl/animation` | `EcctrlAnimationStateController`, animation store, resolver, animation state types |
 | `@pinkaphant/ecctrl/gravity` | `useCustomGravity` |
-| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls`, `EcctrlCameraControlsProps`, `EcctrlCameraPerspective`, `EcctrlCameraTarget` |
+| `@pinkaphant/ecctrl/camera` | `EcctrlCameraControls`, `EcctrlCameraControlsHandle`, `EcctrlCameraControlsProps` |
 | `@pinkaphant/ecctrl/time` | `TimeControl` |
 | `@pinkaphant/ecctrl/curves` | `bakeCurveLUT`, `evaluateCurveLUT`, curve types |
 | `@pinkaphant/ecctrl/leva` | `CurveEditorPlugin`, Leva curve editor types |
-| `@pinkaphant/ecctrl/utils` | Shared utility exports |
+| `@pinkaphant/ecctrl/utils` | `clamp`, `remap`, `dynamicCurve`, `createSlerpVec3`, `createDebugSolidNodeMaterial`, `createDebugTranslucentNodeMaterial` |
 | `@pinkaphant/ecctrl/all` | All public exports |
 
 ## Common Notes
 
-- Ecctrl components are designed for `@react-three/fiber` and `@react-three/rapier`.
+- Ecctrl components are built for the Poimandres `@react-three/fiber` and `@react-three/rapier` ecosystem using idiomatic transient `ref` reads and updates inside default priority-`0` `useFrame` callbacks (keeping per-frame updates out of React render state and preserving R3F's automatic priority-`0` render loop).
+- Run Rapier with `<Physics paused timeStep="vary">` and mount `<TimeControl />` ahead of your controllers inside `<Physics>` so `world.timestep` and `<RigidBody>` transforms step deterministically once per rendered frame before controller `useFrame` hooks read pose and apply impulses.
 - `Ecctrl` and `EcctrlVehicle` extend Rapier `RigidBodyProps`, so you can pass normal rigid body props such as `position`, `rotation`, `canSleep`, `density`, `gravityScale`, and `userData`.
 - Default controller values are tuned for the default Rapier density/mass scale, roughly `density={1}`. If you use much heavier bodies, such as the demo's `density={200}`, suspension, damping, engine power, braking torque, and thrust values need to be scaled up accordingly.
 - `ShapeCastWheel` and `ThrustPropeller` accept their underlying R3F `group` props through intersection types.
@@ -428,7 +429,7 @@ Call `resetMovement()` on the outgoing handle while it is still available. Clear
 
 ### Reading wheel state
 
-Read `vehicle.current?.input` for the current command. The vehicle maps commands to wheel demands in its Fiber callback. The wheel publishes `wheel.current.driveTorque` as a sample during its own update. Use this telemetry for display and effects. Use the controller methods above for input and handoff. The vehicle owns the internal demand setters.
+Read `vehicle.current?.input` for the current command. `EcctrlVehicle` dispatches drive, steer, and brake demands and steps every registered `ShapeCastWheel` and `ThrustPropeller` deterministically inside its single `useFrame` callback, so `wheel.current.driveTorque`, `steerAngle`, `rayHit`, and tire impulses reflect the current frame with zero 1-frame demand lag regardless of child mount order. Use this telemetry for display and effects. Use the controller methods above for input and handoff. The vehicle owns the internal demand setters.
 
 ### WheelsInfoType And PropellersInfoType
 
@@ -703,12 +704,10 @@ import {
   EcctrlCameraControls,
   type EcctrlCameraControlsHandle,
   type EcctrlCameraControlsProps,
-  type EcctrlCameraPerspective,
-  type EcctrlCameraTarget,
 } from "@pinkaphant/ecctrl/camera";
 ```
 
-`EcctrlCameraControls` wraps Drei `CameraControls` and accepts `CameraControlsProps` plus optional native `"tps"` / `"fps"` rig props (`perspective`, `onPerspectiveChange`, `zoomToFirstPerson`, `firstPersonThreshold`, `target`, `lockTarget`, `eyeSocket`, `eyeOffset`, `tpsOffset`, `tpsDistance`, `tpsMinDistance`, `followVehicleHeading`, `firstPersonLayer`, `thirdPersonOnlyLayer`).
+`EcctrlCameraControls` wraps Drei `CameraControls` (`EcctrlCameraControlsProps` aliases `CameraControlsProps`) and extends its handle with custom-gravity `setUp` and optional zero-lag eye placement across `update(delta)`. It does not automatically follow a target on its own; drive `moveTo(...)` and `setUp(...)` (or `setEyePosition(...)`) from your own camera loop.
 
 Additional handle methods:
 
@@ -726,11 +725,11 @@ Import:
 import { TimeControl, type TimeControlProps } from "@pinkaphant/ecctrl/time";
 ```
 
-Use `timeStep="vary"` with the frame-based controllers. Choose one owner for the Rapier step.
+Use `<Physics paused timeStep="vary">` with `<TimeControl />` mounted ahead of your controllers so Rapier steps once per rendered frame inside the idiomatic default priority-`0` `useFrame` loop while input and controller state flow through refs:
 
-- For automatic stepping, use `<Physics timeStep="vary">`.
-- For pause or slow motion, use `<Physics paused timeStep="vary">` and mount one `TimeControl` inside it.
-- For an application-owned step, keep `Physics` paused and get `step` from `useRapier()` at the top of the component, then call `step(dt)` in `useFrame`. Omit `TimeControl` in this configuration.
+- Standard setup: mount `<TimeControl />` first inside `<Physics paused timeStep="vary">` for deterministic per-frame stepping, pause, `timeScale` slow motion, and `maxDelta` clamping.
+- Custom application-owned stepper: keep `<Physics paused timeStep="vary">`, omit `TimeControl`, and call `step(dt)` from `useRapier()` inside your own leading priority-`0` `useFrame`.
+- Unpaused `<Physics timeStep="vary">` (without `TimeControl`) is also supported when manual pause or `timeScale` control is not needed.
 
 ```tsx
 const timeScale = useRef(1);
@@ -762,7 +761,6 @@ import {
   VirtualButton,
   useJoystickStore,
   useButtonStore,
-  useInputStore,
   createGamepadSnapshot,
   pollStandardGamepad,
   applyRadialDeadzone,
@@ -772,7 +770,7 @@ import {
 } from "@pinkaphant/ecctrl/input";
 ```
 
-`@pinkaphant/ecctrl/input` also exports zero-allocation W3C Standard Gamepad polling (`createGamepadSnapshot`, `pollStandardGamepad`, `isGamepadButtonDown`, `isGamepadButtonPressed`, `isGamepadButtonReleased`, `firstPressedGamepadButton`), brand-neutral button glyph metadata (`GAMEPAD_BUTTON_*`, `detectGamepadFamily`, `resolveGamepadButtonMeta`), keyboard-to-analog smoothing (`stepVirtualAxis`), and persisted multi-device bindings (`useInputStore`, `DEFAULT_INPUT_BINDINGS`, `DEFAULT_INPUT_TUNING`). Legacy `XBOX_*` aliases remain exported for backwards compatibility.
+`@pinkaphant/ecctrl/input` also exports zero-allocation W3C Standard Gamepad polling (`createGamepadSnapshot`, `pollStandardGamepad`, `isGamepadButtonDown`, `isGamepadButtonPressed`, `isGamepadButtonReleased`, `firstPressedGamepadButton`), brand-neutral button glyph metadata (`GAMEPAD_BUTTON_INDEX`, `GAMEPAD_BUTTON_META`, `INDEX_TO_GAMEPAD_BUTTON`, `detectGamepadFamily`, `resolveGamepadButtonMeta`), radial stick deadzone (`applyRadialDeadzone`), and keyboard-to-analog axis smoothing (`stepVirtualAxis`, `VIRTUAL_AXIS_DEFAULTS`).
 
 ### Joystick
 
@@ -1026,7 +1024,7 @@ Normalized editor ranges:
 | `samples` | `2` | `500` | `1` |
 | `x` | `0` | `1` | `0.01` |
 | `y` | `0` | `1` | `0.01` |
-| `r_in` / `r_out` | `-Math.PI / 2` | `Math.PI / 2` | `0.01` |
+| `r_in` / `r_out` | `-1.56` | `1.56` | `0.01` |
 | `w_in` / `w_out` | `0` | `3` | `0.01` |
 
 Endpoint behavior:
@@ -1085,7 +1083,7 @@ useFrame(() => {
 
 ### Driving Input Without Drei
 
-Run this callback inside the Canvas. Read the current handle and a reusable command object from refs. Update only the possessed controller. The negative priority here samples before default-priority consumers and leaves rendering to Fiber. If the app manually steps Rapier, schedule that step after input.
+Run this callback inside the Canvas before the controller mounts (or inside a parent component's default priority-`0` `useFrame`), reading the current handle and a reusable command object from refs so Fiber keeps default priority-`0` automatic rendering active. Update only the possessed controller. When using `<Physics paused timeStep="vary">` with `<TimeControl>`, mount `<TimeControl>` ahead of the controllers so `world.timestep` and post-step `<RigidBody>` transforms refresh at the start of each frame.
 
 ```tsx
 import { useFrame } from "@react-three/fiber";
@@ -1098,7 +1096,7 @@ export function Drive({ vehicle, commands }: {
 }) {
   useFrame(() => {
     vehicle.current?.setMovement(commands.current);
-  }, -2);
+  });
   return null;
 }
 ```
@@ -1107,4 +1105,4 @@ Update the fields in `commands.current` when the input source changes. For examp
 
 ## Version Notes
 
-This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.25` at `@pinkaphant/ecctrl/docs/api-reference.md`.
+This reference ships with `@pinkaphant/ecctrl@2.0.4-beta.28` at `@pinkaphant/ecctrl/docs/api-reference.md`.

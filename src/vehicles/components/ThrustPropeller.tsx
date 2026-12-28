@@ -6,14 +6,17 @@
  * SPDX-License-Identifier: MIT
  */
 
-import * as THREE from "three"
+import * as THREE from "three/webgpu"
 import * as COLOR from "../../shared/constants/Color";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { VehicleContext } from "../EcctrlVehicle"
 import { type RapierRigidBody, useRapier } from "@react-three/rapier"
-import { useFrame, type ThreeElements } from "@react-three/fiber"
-import { clamp, generateUUID, lerp } from "three/src/math/MathUtils.js"
+import { type ThreeElements } from "@react-three/fiber"
+import { clamp } from "../../shared/Math"
+import { createDebugSolidNodeMaterial, createDebugTranslucentNodeMaterial } from "../../shared/debugMaterials"
 import type { ForwardRefComponent } from "../../shared/types"
+
+const { generateUUID, lerp } = THREE.MathUtils;
 
 const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = /* @__PURE__ */ forwardRef<
     THREE.Group,
@@ -48,7 +51,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     /**
      * Rapier preset
      */
-    const { rapier, world } = useRapier();
+    const { world } = useRapier();
 
     /**
      * Retrieve context object from ecctrl vehicle
@@ -140,33 +143,38 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
         return () => vehicleValue?.unregPropeller(propellerId)
     }, [vehicleValue, propellerId])
 
-    // Keep live registry metadata synchronized when props change dynamically
-    // (especially when `enable` toggles false while `useFrame` early-returns).
-    useEffect(() => {
+    const currentInfo = propellerInfo.current
+    currentInfo.name = name
+    currentInfo.enable = enable
+    currentInfo.debug = debug
+    currentInfo.debuggerScale = debuggerScale
+    currentInfo.maxThrust = maxThrust
+    currentInfo.boostMultiplier = boostMultiplier
+    currentInfo.torqueRatio = torqueRatio
+    currentInfo.invertThrust = invertThrust
+    currentInfo.invertTorque = invertTorque
+    currentInfo.showPropellerModel = showPropellerModel
+    currentInfo.propellerModelUpdate = propellerModelUpdate
+    currentInfo.propellerModelMaxSpin = propellerModelMaxSpin
+    currentInfo.propellerModelLerpSpinRate = propellerModelLerpSpinRate
+    currentInfo.debuggerArrowScale = debuggerArrowScale
+
+    // Clear residual thrust/torque state synchronously when `enable` toggles false.
+    React.useLayoutEffect(() => {
+        if (enable) return
         const info = propellerInfo.current
-        info.name = name
-        info.enable = enable
-        info.debug = debug
-        info.debuggerScale = debuggerScale
-        info.maxThrust = maxThrust
-        info.boostMultiplier = boostMultiplier
-        info.torqueRatio = torqueRatio
-        info.invertThrust = invertThrust
-        info.invertTorque = invertTorque
-        if (!enable) {
-            info.finalThrottle = 0
-            info.throttle = 0
-            info.thrustImpulse.set(0, 0, 0)
-            info.torqueImpulse.set(0, 0, 0)
-            info.lx = 0
-            info.ly = 0
-            info.lz = 0
-            info.ax = 0
-            info.ay = 0
-            info.az = 0
-            setThrottle(0)
-        }
-    }, [boostMultiplier, debug, debuggerScale, enable, invertThrust, invertTorque, maxThrust, name, setThrottle, torqueRatio])
+        info.finalThrottle = 0
+        info.throttle = 0
+        info.thrustImpulse.set(0, 0, 0)
+        info.torqueImpulse.set(0, 0, 0)
+        info.lx = 0
+        info.ly = 0
+        info.lz = 0
+        info.ax = 0
+        info.ay = 0
+        info.az = 0
+        setThrottle(0)
+    }, [enable, setThrottle])
 
     /**
      * Debug indicators preset
@@ -185,14 +193,14 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
 
         return {
             thrustRingGeo: new THREE.RingGeometry(debuggerScale * 0.5, debuggerScale * 0.55, 12, 1, 0, -Math.PI * 1),
-            thrustRingMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_AZURE, side: THREE.DoubleSide }),
+            thrustRingMat: createDebugSolidNodeMaterial(COLOR.EC_AZURE, THREE.DoubleSide),
             thrustPointerGeo: new THREE.ConeGeometry(debuggerScale * 0.06, debuggerScale * 0.5, 8, 1, true),
-            thrustIndicatorMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_MED_PURPLE, side: THREE.DoubleSide, transparent: true, opacity: 0.3 }),
+            thrustIndicatorMat: createDebugTranslucentNodeMaterial(COLOR.EC_MED_PURPLE, 0.3, THREE.DoubleSide),
 
             axisPointGeo: new THREE.OctahedronGeometry(debuggerScale * 0.05, 3),
-            xAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_GREEN, transparent: true, opacity: 1 }),
-            yAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_BLUE, transparent: true, opacity: 1 }),
-            zAxisPointMat: new THREE.MeshBasicMaterial({ color: COLOR.EC_RED, transparent: true, opacity: 1 }),
+            xAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_GREEN),
+            yAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_BLUE),
+            zAxisPointMat: createDebugSolidNodeMaterial(COLOR.EC_RED),
         };
     }, [debug, debuggerScale]);
 
@@ -258,7 +266,7 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
     }, [])
 
     /**
-     * Update propeller info function 
+     * Update propeller info function
      */
     const updatePropellerInfo = useCallback((vehicleBody: RapierRigidBody) => {
         if (!thrustPropellerRef.current) return
@@ -345,37 +353,28 @@ const ThrustPropeller: ForwardRefComponent<ThrustPropellerProps, THREE.Group> = 
      * 
      */
 
-    useFrame(() => {
-        // Early exit if no vehicle context, propeller not enabled, or timestep is non-positive
-        if (!vehicleValue || !enable || !(world.timestep > 0)) return
-        const vehicleBody = vehicleValue.body.current
-
-        // Early exit if no vehicle body
-        if (!vehicleBody) return
-
-        // Correct frame rate difference
-        const frameRateCorrection = 60 * world.timestep
-
-        if (vehicleBody.isSleeping()) {
+    const preparePropeller = useCallback((vehicleBody: RapierRigidBody, sleeping: boolean) => {
+        if (!enable || !(world.timestep > 0)) return
+        if (sleeping) {
             propellerInfo.current.thrustImpulse.set(0, 0, 0)
             propellerInfo.current.torqueImpulse.set(0, 0, 0)
-            if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
-            if (debug) updateDebugger()
+            updateVehicleInfo(vehicleBody)
+            updatePropellerInfo(vehicleBody)
             return
         }
-
-        // Update vehicle info
         updateVehicleInfo(vehicleBody)
-
-        // Update propeller info
         updatePropellerInfo(vehicleBody)
+    }, [enable, updatePropellerInfo, updateVehicleInfo, world])
 
-        // Update propeller models
+    const finishPropeller = useCallback(() => {
+        if (!enable || !(world.timestep > 0)) return
+        const frameRateCorrection = 60 * world.timestep
         if (propellerModelUpdate) updatePropellerModel(frameRateCorrection)
-
-        // Update debug indicators 
         if (debug) updateDebugger()
-    })
+    }, [debug, enable, propellerModelUpdate, updateDebugger, updatePropellerModel, world])
+
+    propellerInfo.current.preparePropeller = preparePropeller
+    propellerInfo.current.finishPropeller = finishPropeller
 
     return (
         <>
@@ -439,6 +438,10 @@ export interface PropellerInfoType extends Omit<ThrustPropellerProps, 'id'> {
     finalThrottle: number
     throttle: number
     setThrottle?: (value: number) => void
+    /** @internal Refreshes propeller local pose and thrust/torque potentials before `EcctrlVehicle` mixes thrust. */
+    preparePropeller?: (vehicleBody: RapierRigidBody, sleeping: boolean) => void
+    /** @internal Steps propeller visual spin and debug arrows after `EcctrlVehicle` writes mixer throttle. */
+    finishPropeller?: () => void
 
     // Max potential impulse
     lx: number,

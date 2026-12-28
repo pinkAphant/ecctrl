@@ -1,7 +1,7 @@
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useGLTF, useAnimations } from "@react-three/drei";
+import { useGLTF, useAnimations } from "@react-three/drei/webgpu";
 import { useEcctrlAnimationStore } from "../src";
 
 const readTimeScale = (value) =>  typeof value === "number" ? value : (value?.current ?? 1);

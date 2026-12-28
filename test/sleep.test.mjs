@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { createRef } from "react";
+import { act, createRef } from "react";
 import { RigidBody, CuboidCollider, CylinderCollider } from "@react-three/rapier";
 import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "../dist/vehicle.js";
+import { useCustomGravity } from "../dist/gravity.js";
 import { TimeControl } from "../dist/time.js";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 
@@ -187,6 +188,32 @@ test("sleep: mid-air sleeping drone keeps hover throttle, wakes on throttleDown,
   assert.equal(droneRef.current.body.isSleeping(), false, "entering POSITION mode with new target wakes sleeping drone");
   await scene.advance(60);
   assert.ok(droneRef.current.body.translation().y > 3.2, "drone climbs toward target position");
+
+  // Dynamic custom-gravity magnitude change wakes a settled mid-air sleeping drone even when target is unchanged
+  droneRef.current.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+  droneRef.current.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+  droneRef.current.setTarget(new THREE.Vector3().copy(droneRef.current.body.translation()), new THREE.Vector3(0, 0, 1));
+  await scene.advance(30);
+  droneRef.current.body.sleep();
+  await scene.advance(5);
+  assert.equal(droneRef.current.body.isSleeping(), true, "settled hovering drone stays asleep under steady gravity");
+  const savedGravityField = useCustomGravity.getState().gravityField;
+  const weakG = new THREE.Vector3(0, -2.5, 0);
+  try {
+    await act(async () => {
+      useCustomGravity.getState().setGravityField(() => weakG);
+    });
+    await scene.advance(1);
+    assert.equal(
+      droneRef.current.body.isSleeping(),
+      false,
+      "changing dynamic custom-gravity field wakes mid-air sleeping drone",
+    );
+  } finally {
+    await act(async () => {
+      useCustomGravity.getState().setGravityField(savedGravityField);
+    });
+  }
   await scene.unmount();
 });
 

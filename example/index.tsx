@@ -1,6 +1,4 @@
 import "./style.css";
-import * as THREE from "three"
-import { WebGPURenderer } from "three/webgpu";
 import ReactDOM from "react-dom/client";
 import { Canvas } from "@react-three/fiber";
 import Experience from "../example/Experience";
@@ -49,7 +47,7 @@ root.render(
     <ControlHints />
     <CopyrightNotice />
     <Canvas
-      shadows={{ type: THREE.PCFShadowMap }}
+      shadows
       camera={{
         fov: 75,
         near: 0.1,

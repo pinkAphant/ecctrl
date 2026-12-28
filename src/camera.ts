@@ -10,6 +10,4 @@ export { EcctrlCameraControls } from "./gravity/EcctrlCameraControls";
 export type {
   EcctrlCameraControls as EcctrlCameraControlsHandle,
   EcctrlCameraControlsProps,
-  EcctrlCameraPerspective,
-  EcctrlCameraTarget,
 } from "./gravity/EcctrlCameraControls";

@@ -6,7 +6,7 @@
 [![r3f](https://img.shields.io/badge/react--three--fiber-9.4+-111111)](https://github.com/pmndrs/react-three-fiber)
 [![rapier](https://img.shields.io/badge/react--three--rapier-2.2+-111111)](https://github.com/pmndrs/react-three-rapier)
 
-The [fork API reference](./docs/api-reference.md) (`@pinkaphant/ecctrl@2.0.4-beta.25`) ships with this package. It covers partial input, proportional analog locomotion, W3C Standard Gamepad helpers, native FPS/TPS camera modes, synchronous resets, the controller modes and live wheel refs.
+The [fork API reference](./docs/api-reference.md) (`@pinkaphant/ecctrl@2.0.4-beta.28`) ships with this package. Built on upstream [`pmndrs/ecctrl`](https://github.com/pmndrs/ecctrl) by [Erdong Chen](https://github.com/ErdongChen-Andrew) and the [Poimandres (`pmndrs`)](https://github.com/pmndrs) React Three Fiber / Rapier ecosystem, it covers partial input, proportional analog locomotion, W3C Standard Gamepad helpers, synchronous resets, the controller modes, and live wheel and propeller refs.
 
 Physics-driven character, vehicle, drone, and custom-gravity controllers for React Three Fiber and Rapier.
 
@@ -61,7 +61,7 @@ npm install @pinkaphant/ecctrl
 Peer dependencies:
 
 ```bash
-npm install three react react-dom @react-three/fiber @react-three/rapier
+npm install three react react-dom @react-three/fiber @react-three/rapier @dimforge/rapier3d-compat
 ```
 
 Optional packages:
@@ -82,6 +82,7 @@ import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
 
 const keyboardMap = [
   { name: "forward", keys: ["ArrowUp", "KeyW"] },
@@ -110,7 +111,8 @@ function Character() {
 
 export function CharacterScene() {
   return (
-    <Physics timeStep="vary">
+    <Physics paused timeStep="vary">
+      <TimeControl />
       <KeyboardControls map={keyboardMap}>
         <Character />
       </KeyboardControls>
@@ -119,12 +121,13 @@ export function CharacterScene() {
 }
 ```
 
-The controllers apply impulses once per rendered frame, so physics must step once per frame: set `timeStep="vary"` on `<Physics>`.
+Ecctrl follows the idiomatic Poimandres / React Three Fiber `ref`-in-`useFrame` model: input commands, controller handles, and live physics vectors stay in mutable refs updated inside default priority-`0` `useFrame` hooks, keeping Fiber's automatic priority-`0` render loop active and React renders scoped to structural tree changes. Pair `<Physics paused timeStep="vary">` with `<TimeControl />` mounted ahead of your controllers so Rapier steps deterministically once per rendered frame (with built-in support for `paused`, `timeScale`, and `maxDelta`).
 
 For custom gravity scenes, set Rapier gravity to `[0, 0, 0]` and let Ecctrl apply gravity per body:
 
 ```tsx
-<Physics timeStep="vary" gravity={[0, 0, 0]}>
+<Physics paused timeStep="vary" gravity={[0, 0, 0]}>
+  <TimeControl />
   <Ecctrl enableCustomGravity>
     <CharacterModel />
   </Ecctrl>
@@ -190,6 +193,7 @@ import * as THREE from "three";
 import { Physics } from "@react-three/rapier";
 import { Ecctrl } from "@pinkaphant/ecctrl";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
 
 const center = new THREE.Vector3(0, 20, 0);
 const gravity = new THREE.Vector3();
@@ -206,7 +210,8 @@ function GravitySetup() {
 
 export function Scene() {
   return (
-    <Physics timeStep="vary" gravity={[0, 0, 0]}>
+    <Physics paused timeStep="vary" gravity={[0, 0, 0]}>
+      <TimeControl />
       <GravitySetup />
       <Ecctrl enableCustomGravity>
         <CharacterModel />
@@ -419,10 +424,10 @@ function CharacterWithAnimation() {
 
   return (
     <>
-      <EcctrlAnimationStateController ecctrl={ecctrl} />
       <Ecctrl ref={ecctrl}>
         <AnimatedCharacterModel />
       </Ecctrl>
+      <EcctrlAnimationStateController ecctrl={ecctrl} />
     </>
   );
 }
@@ -478,7 +483,7 @@ function VehicleInputExample({ input }: { input: RefObject<VehicleInput> }) {
 
   useFrame(() => {
     vehicle.current?.setMovement(input.current);
-  }, -2);
+  });
 
   return (
     <EcctrlVehicle ref={vehicle}>
@@ -738,9 +743,10 @@ vehicle.current?.setMovement({ forward: true, steerLeft: true });
 
 ## Performance Notes
 
-Ecctrl is built around runtime-friendly patterns:
+Ecctrl is built around idiomatic Poimandres / React Three Fiber runtime patterns:
 
-- Controller state is stored in refs where possible
+- Per-frame input and controller telemetry live in refs read and updated inside default priority-`0` `useFrame` callbacks, preserving R3F's automatic priority-`0` render loop
+- `<Physics paused timeStep="vary">` paired with `<TimeControl />` steps Rapier once per rendered frame in deterministic order
 - Curve data is baked into LUTs before per-frame sampling
 - ShapeCast and RayCast modes can be selected per controller
 - Leva and debug tools are optional

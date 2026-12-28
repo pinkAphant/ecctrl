@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as inputModule from "../dist/input.js";
 import {
-  DEFAULT_INPUT_BINDINGS,
-  DEFAULT_INPUT_TUNING,
   GAMEPAD_BUTTON_INDEX,
+  GAMEPAD_BUTTON_META,
   INDEX_TO_GAMEPAD_BUTTON,
   Joystick,
   VirtualButton,
@@ -20,7 +20,6 @@ import {
   resolveGamepadButtonMeta,
   stepVirtualAxis,
   useButtonStore,
-  useInputStore,
   useJoystickStore,
 } from "../dist/input.js";
 import { mount } from "./helpers/r3f.mjs";
@@ -37,6 +36,16 @@ function makePad(overrides = {}) {
     ...overrides,
   };
 }
+
+test("input: exports stay purely brand-neutral without app-specific keybind stores or vendor aliases", () => {
+  assert.equal("useInputStore" in inputModule, false, "no app-specific useInputStore keybind store");
+  assert.equal("DEFAULT_INPUT_BINDINGS" in inputModule, false, "no hardcoded game HUD bindings");
+  for (const key of Object.keys(inputModule)) {
+    assert.equal(key.toLowerCase().includes("xbox"), false, `export "${key}" stays brand-neutral`);
+  }
+  assert.equal(GAMEPAD_BUTTON_META.View.label, "Select");
+  assert.equal(GAMEPAD_BUTTON_META.Guide.label, "Home");
+});
 
 test("input: Joystick and VirtualButton render unique DOM IDs, ReactNode labels, and HTML/ARIA attributes", () => {
   const html = renderToStaticMarkup(
@@ -153,57 +162,7 @@ test("gamepad: W3C Standard Gamepad 17-button edge masks, triggers, radial deadz
   assert.equal(stepVirtualAxis(0.1, 0, 0.05, { gravity: 4.0 }), 0, "clamps cleanly to 0 without overshooting");
 });
 
-test("input store: brand-neutral gamepad bindings, conflicts, swaps, reset, and storage migration", () => {
-  const store = useInputStore.getState();
-  store.resetBindings();
-  assert.deepEqual(useInputStore.getState().tuning, DEFAULT_INPUT_TUNING);
-  assert.equal(DEFAULT_INPUT_BINDINGS["vehicle.throttle"].kbm, "KeyW");
-  assert.equal(DEFAULT_INPUT_BINDINGS["flight.collectiveUp"].gamepad, "RT");
-
-  store.setBinding("vehicle.throttle", "kbm", "KeyI");
-  assert.equal(useInputStore.getState().bindings["vehicle.throttle"].kbm, "KeyI");
-  assert.equal(useInputStore.getState().findConflict("vehicle.reverse", "kbm", "KeyI"), "vehicle.throttle");
-  assert.equal(useInputStore.getState().findConflict("foot.jump", "kbm", "KeyI"), null);
-
-  useInputStore.getState().swapBinding("vehicle.throttle", "vehicle.reverse", "kbm");
-  assert.equal(useInputStore.getState().bindings["vehicle.throttle"].kbm, "KeyS");
-  assert.equal(useInputStore.getState().bindings["vehicle.reverse"].kbm, "KeyI");
-
-  useInputStore.getState().setModality("gamepad");
-  useInputStore.getState().setGamepadStatus(true, "Standard Wireless Controller");
-  assert.equal(useInputStore.getState().modality, "gamepad");
-  assert.equal(useInputStore.getState().gamepadId, "Standard Wireless Controller");
-
-  const memory = new Map();
-  const previousWindow = globalThis.window;
-  globalThis.window = {
-    localStorage: {
-      getItem: (key) => (memory.has(key) ? memory.get(key) : null),
-      setItem: (key, value) => memory.set(key, value),
-      removeItem: (key) => memory.delete(key),
-    },
-  };
-  try {
-    useInputStore.getState().resetBindings();
-    useInputStore.getState().setTuning({ lookSensitivity: 2, touchVehicleMode: "stick" });
-    useInputStore.getState().saveToStorage("ecctrl:test");
-    useInputStore.getState().resetBindings();
-    assert.equal(useInputStore.getState().loadFromStorage("ecctrl:test"), true);
-    assert.equal(useInputStore.getState().tuning.lookSensitivity, 2);
-    assert.equal(useInputStore.getState().tuning.touchVehicleMode, "stick");
-
-    memory.set("ecctrl:test", JSON.stringify({ bindings: { "foot.jump": { kbm: "KeyJ", xbox: "Y" } } }));
-    assert.equal(useInputStore.getState().loadFromStorage("ecctrl:test"), true);
-    assert.equal(useInputStore.getState().bindings["foot.jump"].gamepad, "Y");
-  } finally {
-    useInputStore.getState().resetBindings();
-    useInputStore.getState().setModality("kbm");
-    useInputStore.getState().setGamepadStatus(false, "");
-    globalThis.window = previousWindow;
-  }
-});
-
-test("input: useJoystickStore short-circuits no-op setJoystick/resetJoystick, useInputStore persists 'look' mode, and Joystick preserves mid-drag styles + sprint-lock hysteresis", async () => {
+test("input: useJoystickStore short-circuits no-op setJoystick/resetJoystick, and Joystick preserves mid-drag styles + sprint-lock hysteresis", async () => {
   const { act } = await import("react");
   const { extend } = await import("@react-three/fiber");
 
@@ -225,27 +184,6 @@ test("input: useJoystickStore short-circuits no-op setJoystick/resetJoystick, us
   assert.equal(useJoystickStore.getState(), s2, "redundant resetJoystick / zero setJoystick preserves store state reference");
   assert.equal(notifications, 1, "redundant resetJoystick fires zero notifications");
   unsub();
-
-  const memory = new Map();
-  const prevWin = globalThis.window;
-  globalThis.window = {
-    localStorage: {
-      getItem: (k) => (memory.has(k) ? memory.get(k) : null),
-      setItem: (k, v) => memory.set(k, v),
-    },
-  };
-  try {
-    const store = useInputStore.getState();
-    store.setTuning({ touchVehicleMode: "look" });
-    store.saveToStorage("ecctrl:test-look");
-    store.setTuning({ touchVehicleMode: "slider" });
-    assert.equal(store.loadFromStorage("ecctrl:test-look"), true);
-    assert.equal(useInputStore.getState().tuning.touchVehicleMode, "look");
-    assert.equal(useInputStore.getState().bindings["foot.jump"].xbox, useInputStore.getState().bindings["foot.jump"].gamepad);
-  } finally {
-    useInputStore.getState().resetBindings();
-    globalThis.window = prevWin;
-  }
 
   class MockDiv {
     constructor() {

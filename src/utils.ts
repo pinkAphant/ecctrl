@@ -6,4 +6,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-export { createSlerpVec3, dynamicCurve, remap } from "./shared/Math";
+export { clamp, createSlerpVec3, dynamicCurve, remap } from "./shared/Math";
+export {
+  createDebugSolidNodeMaterial,
+  createDebugTranslucentNodeMaterial,
+} from "./shared/debugMaterials";

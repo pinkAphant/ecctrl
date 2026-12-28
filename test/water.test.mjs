@@ -39,7 +39,7 @@ test("water: pure helpers agree with the documented submersion curve", () => {
   close(waterThrottle({ joystickL: { x: 0, y: 0.5 } }, 1), 0.5, 1e-12, "analog joystickL.y throttle");
 });
 
-test("water: a submerged propeller accelerates the real Rapier body along its thrust axis; a dry one does not", async () => {
+test("water: a submerged propeller accelerates the body along its thrust axis; a dry one does not", async () => {
   const ref = createRef();
   const scene = await mount(waterTree(ref));
   const handle = ref.current;
@@ -78,7 +78,7 @@ test("water: boostMultiplier scales propeller impulse only while boost is held",
   close(boosted, base * 2, 1e-5, "boost doubles the impulse");
 });
 
-test("water: brake drag and helm steering act on the real Rapier body when submerged", async () => {
+test("water: brake drag and helm steering act on the body when submerged", async () => {
   const ref = createRef();
   const scene = await mount(waterTree(ref));
   const handle = ref.current;
@@ -127,7 +127,7 @@ test("water: disabled propeller produces zero thrust", async () => {
   await scene.unmount();
 });
 
-test("drone mode still hovers when waterConfig is absent (real Rapier, no water state)", async () => {
+test("drone mode hovers when waterConfig is absent", async () => {
   const ref = createRef();
   const scene = await mount(physics([
     createElement(TimeControl, { paused: false, timeScale: 1 }),

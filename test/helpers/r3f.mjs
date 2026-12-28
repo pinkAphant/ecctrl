@@ -1,5 +1,10 @@
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.self ??= globalThis;
+globalThis.requestAnimationFrame ??= (cb) => {
+  const timer = setTimeout(() => cb(performance.now()), 16);
+  return timer.unref?.() ?? timer;
+};
+globalThis.cancelAnimationFrame ??= (id) => clearTimeout(id);
 globalThis.ProgressEvent ??= class ProgressEvent extends Event {
   constructor(type, init = {}) {
     super(type);
@@ -22,6 +27,7 @@ globalThis.DOMRect ??= class DOMRect {
 import { registerHooks } from "node:module";
 import { act, createElement } from "react";
 import { create } from "@react-three/test-renderer";
+import { getScheduler } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import RAPIER from "@dimforge/rapier3d-compat";
 
@@ -56,13 +62,28 @@ export async function mount(element) {
     await warm.unmount();
   }
   const renderer = await create(element);
+  await act(async () => {});
+  const scheduler = getScheduler();
+  let clockMs = (scheduler.loopState.lastTime ?? 0) + 1000;
+  let seededRoots = false;
   return {
     renderer,
-    // advanceFrames runs every subscriber for `frames` before the next subscriber,
-    // so step one frame at a time to keep TimeControl / controllers interleaved like a real render loop.
+    // Step the R3F 10 scheduler one exact frame at a time: seed root.lastTickTime on the
+    // first call so frame 1 receives the real `delta` instead of a 0-dt warmup tick.
     advance: async (frames, delta = 1 / 60) => {
       await act(async () => {
-        for (let i = 0; i < frames; i++) await renderer.advanceFrames(1, delta);
+        scheduler.loopState.lastTime = clockMs;
+        if (!seededRoots) {
+          seededRoots = true;
+          for (const root of scheduler.roots.values()) {
+            if (root.lastTickTime === null) root.lastTickTime = clockMs;
+          }
+        }
+        for (let i = 0; i < frames; i++) {
+          const dt = Array.isArray(delta) ? (delta[i] ?? delta.at(-1)) : delta;
+          clockMs += dt * 1000;
+          scheduler.step(clockMs);
+        }
       });
     },
     update: next => renderer.update(next),
