@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useGLTF } from '@react-three/drei/webgpu'
 import { type GLTF } from 'three-stdlib'
 import { useFrame, type ThreeElements } from '@react-three/fiber'
-import { CuboidCollider, CylinderCollider, InstancedRigidBodies, type RapierRigidBody, RigidBody, type InstancedRigidBodyProps, useRapier, BallCollider } from '@react-three/rapier'
+import { CuboidCollider, CylinderCollider, InstancedRigidBodies, type RapierRigidBody, RigidBody, type InstancedRigidBodyProps, useRapier, BallCollider } from '@pinkaphant/react-three-rapier'
 import { useCustomGravity } from '../../src/gravity'
 import { createTslWorldGridMaterial } from '../tslMaterials'
 

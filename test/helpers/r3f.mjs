@@ -28,8 +28,8 @@ import { registerHooks } from "node:module";
 import { act, createElement } from "react";
 import { create } from "@react-three/test-renderer";
 import { getScheduler } from "@react-three/fiber";
-import { Physics } from "@react-three/rapier";
-import RAPIER from "@dimforge/rapier3d-compat";
+import { Physics } from "@pinkaphant/react-three-rapier";
+import RAPIER from "@pinkaphant/rapier3d-simd-compat";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

@@ -5,7 +5,7 @@ Notable changes to Ecctrl are documented here.
 ## 2.0.4-beta.28
 
 - Target React Three Fiber 10 (`WebGPURenderer` default), Drei 11, and Three.js `>=0.188.0` (`three/webgpu` + `three/tsl`): move all runtime and example imports off legacy `three` / `three/src/math/MathUtils.js`, replace `Ecctrl`, `ShapeCastWheel`, and `ThrustPropeller` debug meshes with TSL `MeshBasicNodeMaterial` shaders (`createDebugSolidNodeMaterial`, `createDebugTranslucentNodeMaterial`), and upgrade the example playground to screen-derivative (`fwidth`) TSL world-grid `MeshStandardNodeMaterial`s and a procedural TSL atmospheric sky dome.
-- Declare `@dimforge/rapier3d-compat >=0.21.0`, `@react-three/fiber ^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0`, `@react-three/drei ^11.0.0-alpha.0 || ^11.0.0-beta.0 || >=11.0.0`, and `three >=0.188.0` in `peerDependencies`, and align `repository.url` with `pinkAphant/ecctrl` for npm OIDC Trusted Publishing.
+- Declare `@pinkaphant/rapier3d-simd-compat >=0.21.1`, `@pinkaphant/react-three-rapier >=2.2.2`, `@react-three/fiber ^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0`, `@react-three/drei ^11.0.0-alpha.0 || ^11.0.0-beta.0 || >=11.0.0`, and `three >=0.188.0` in `peerDependencies`, switch all runtime/example/test imports off `@dimforge/rapier3d-compat` and `@react-three/rapier`, and align `repository.url` with `pinkAphant/ecctrl` for npm OIDC Trusted Publishing.
 
 ## 2.0.4-beta.27
 

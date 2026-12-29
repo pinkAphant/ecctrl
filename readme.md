@@ -61,7 +61,7 @@ npm install @pinkaphant/ecctrl
 Peer dependencies:
 
 ```bash
-npm install three react react-dom @react-three/fiber @react-three/rapier @dimforge/rapier3d-compat
+npm install three react react-dom @react-three/fiber @pinkaphant/react-three-rapier @pinkaphant/rapier3d-simd-compat
 ```
 
 Optional packages:
@@ -80,7 +80,7 @@ This is the smallest useful ShapeCast character setup:
 import { useRef } from "react";
 import { KeyboardControls, useKeyboardControls } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Physics } from "@react-three/rapier";
+import { Physics } from "@pinkaphant/react-three-rapier";
 import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
 import { TimeControl } from "@pinkaphant/ecctrl/time";
 
@@ -190,7 +190,7 @@ When Ecctrl applies custom gravity, set Rapier's global gravity to `[0, 0, 0]` s
 ```tsx
 import { useEffect } from "react";
 import * as THREE from "three";
-import { Physics } from "@react-three/rapier";
+import { Physics } from "@pinkaphant/react-three-rapier";
 import { Ecctrl } from "@pinkaphant/ecctrl";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 import { TimeControl } from "@pinkaphant/ecctrl/time";
@@ -226,7 +226,7 @@ For custom rigid bodies outside Ecctrl, call `applyGravityField` each frame:
 ```tsx
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { RigidBody, useRapier, type RapierRigidBody } from "@pinkaphant/react-three-rapier";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 
 function CustomGravityRigidBody() {
@@ -458,7 +458,7 @@ Ecctrl includes a vehicle controller that can be built from wheels, propellers, 
 
 ```tsx
 import { EcctrlVehicle, ShapeCastWheel } from "@pinkaphant/ecctrl/vehicle";
-import { CuboidCollider } from "@react-three/rapier";
+import { CuboidCollider } from "@pinkaphant/react-three-rapier";
 
 <EcctrlVehicle>
   <CuboidCollider args={[1, 0.5, 2]} />
@@ -606,7 +606,7 @@ Longitudinal and lateral tire behavior use separate LUT curves, so acceleration/
 
 ```tsx
 import { EcctrlVehicle, ThrustPropeller } from "@pinkaphant/ecctrl/vehicle";
-import { CuboidCollider } from "@react-three/rapier";
+import { CuboidCollider } from "@pinkaphant/react-three-rapier";
 
 <EcctrlVehicle
   droneConfig={{
@@ -699,7 +699,7 @@ You can drag points, drag tangents, or type exact values. If `leva` is not insta
 Set `<Physics paused timeStep="vary">` and let `TimeControl` step the world:
 
 ```tsx
-import { Physics } from "@react-three/rapier";
+import { Physics } from "@pinkaphant/react-three-rapier";
 import { TimeControl } from "@pinkaphant/ecctrl/time";
 
 const timeScale = useRef(1);

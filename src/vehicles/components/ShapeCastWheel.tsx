@@ -12,8 +12,8 @@ import { clamp, remap } from "../../shared/Math";
 import { createDebugSolidNodeMaterial, createDebugTranslucentNodeMaterial } from "../../shared/debugMaterials";
 import { VehicleContext } from "../EcctrlVehicle"
 import { type ThreeElements } from "@react-three/fiber"
-import { type RapierRigidBody, useRapier } from "@react-three/rapier"
-import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat"
+import { type RapierRigidBody, useRapier } from "@pinkaphant/react-three-rapier"
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@pinkaphant/rapier3d-simd-compat"
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData, type CurveLUT } from "../../curves/CurveLUT";
 import type { EcctrlUserDataType, ForwardRefComponent } from "../../shared/types";

@@ -8,7 +8,7 @@
 
 import * as THREE from "three/webgpu";
 import { clamp } from "../shared/Math";
-import type { RapierRigidBody } from "@react-three/rapier";
+import type { RapierRigidBody } from "@pinkaphant/react-three-rapier";
 import { hasVehicleInput, inputAxis } from "./input";
 import type { VehicleInput } from "./types";
 import type { PropellerInfoType } from "./components/ThrustPropeller";

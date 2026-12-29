@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { act, createRef } from "react";
-import { RigidBody, CuboidCollider, CylinderCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, CylinderCollider } from "@pinkaphant/react-three-rapier";
 import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller } from "../dist/vehicle.js";
 import { useCustomGravity } from "../dist/gravity.js";
 import { TimeControl } from "../dist/time.js";

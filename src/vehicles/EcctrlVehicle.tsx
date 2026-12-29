@@ -8,7 +8,7 @@
 
 import * as THREE from "three/webgpu"
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, createContext, useEffect } from "react";
-import { type RapierRigidBody, RigidBody, useRapier, type RigidBodyProps } from "@react-three/rapier"
+import { type RapierRigidBody, RigidBody, useRapier, type RigidBodyProps } from "@pinkaphant/react-three-rapier"
 import { useFrame } from "@react-three/fiber";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { clamp, createSlerpVec3 } from "../shared/Math";

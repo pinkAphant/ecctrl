@@ -4,7 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import Experience from "../example/Experience";
 import { Leva } from "leva";
 import { Suspense } from "react";
-import { Bvh } from "@react-three/drei";
+import { Bvh } from "@react-three/drei/external";
 import { Joystick, VirtualButton } from "../src/input";
 import { useControlStore } from "./store/useControlStore";
 import { ControlHints } from "./ui/ControlHints";
@@ -47,7 +47,7 @@ root.render(
     <ControlHints />
     <CopyrightNotice />
     <Canvas
-      shadows
+      renderer={{ shadows: true }}
       camera={{
         fov: 75,
         near: 0.1,

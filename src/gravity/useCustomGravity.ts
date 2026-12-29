@@ -9,7 +9,7 @@
 import * as THREE from "three/webgpu";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import type { RapierRigidBody } from "@react-three/rapier";
+import type { RapierRigidBody } from "@pinkaphant/react-three-rapier";
 
 export interface CustomGravityState {
   gravityField: (pos: THREE.Vector3) => THREE.Vector3;

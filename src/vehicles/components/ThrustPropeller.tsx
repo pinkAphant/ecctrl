@@ -10,7 +10,7 @@ import * as THREE from "three/webgpu"
 import * as COLOR from "../../shared/constants/Color";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, forwardRef, type ReactNode, useImperativeHandle } from "react"
 import { VehicleContext } from "../EcctrlVehicle"
-import { type RapierRigidBody, useRapier } from "@react-three/rapier"
+import { type RapierRigidBody, useRapier } from "@pinkaphant/react-three-rapier"
 import { type ThreeElements } from "@react-three/fiber"
 import { clamp } from "../../shared/Math"
 import { createDebugSolidNodeMaterial, createDebugTranslucentNodeMaterial } from "../../shared/debugMaterials"

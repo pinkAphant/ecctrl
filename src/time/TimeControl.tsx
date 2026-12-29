@@ -7,7 +7,7 @@
  */
 
 import { useFrame } from "@react-three/fiber";
-import { useRapier } from "@react-three/rapier";
+import { useRapier } from "@pinkaphant/react-three-rapier";
 import type { RefObject } from "react";
 import { clamp } from "../shared/Math";
 

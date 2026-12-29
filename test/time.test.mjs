@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRef } from "react";
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider } from "@pinkaphant/react-three-rapier";
 import { TimeControl } from "../dist/time.js";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 

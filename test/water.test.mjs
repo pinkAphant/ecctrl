@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRef } from "react";
-import { CuboidCollider } from "@react-three/rapier";
+import { CuboidCollider } from "@pinkaphant/react-three-rapier";
 import { EcctrlVehicle, ThrustPropeller, DEFAULT_WATER_CONFIG, waterThrottle, submersionGate } from "../dist/vehicle.js";
 import { TimeControl } from "../dist/time.js";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";

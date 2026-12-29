@@ -7,7 +7,7 @@ import { Ecctrl } from "../dist/index.js";
 import { EcctrlVehicle, ShapeCastWheel, ThrustPropeller, hasCarWakeInput } from "../dist/vehicle.js";
 import { useCustomGravity } from "../dist/gravity.js";
 import { TimeControl } from "../dist/time.js";
-import { RigidBody, CuboidCollider, useRapier } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, useRapier } from "@pinkaphant/react-three-rapier";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 
 test("character: resetMovement clears input and brings a moving character to rest", async () => {

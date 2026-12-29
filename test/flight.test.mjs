@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRef } from "react";
 import * as THREE from "three";
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider } from "@pinkaphant/react-three-rapier";
 import {
   EcctrlVehicle,
   ShapeCastWheel,

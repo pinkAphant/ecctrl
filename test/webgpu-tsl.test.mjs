@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three/webgpu";
-import { CuboidCollider } from "@react-three/rapier";
+import { CuboidCollider } from "@pinkaphant/react-three-rapier";
 import { createElement, mount, physics } from "./helpers/r3f.mjs";
 import { Ecctrl } from "../dist/index.js";
 import { TimeControl } from "../dist/time.js";

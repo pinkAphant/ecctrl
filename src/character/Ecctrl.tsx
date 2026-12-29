@@ -8,9 +8,9 @@
 
 import * as THREE from "three/webgpu";
 import { useFrame, useThree } from "@react-three/fiber";
-import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@react-three/rapier";
+import { RigidBody, CapsuleCollider, useRapier, type RapierRigidBody, type RigidBodyProps, type RapierCollider, } from "@pinkaphant/react-three-rapier";
 import React, { useRef, useMemo, type ReactNode, forwardRef, useImperativeHandle, useCallback, useEffect } from "react";
-import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@dimforge/rapier3d-compat";
+import type { Collider, ColliderShapeCastHit, RayColliderIntersection } from "@pinkaphant/rapier3d-simd-compat";
 import { useCustomGravity } from "../gravity/useCustomGravity";
 import { bakeCurveLUT, evaluateCurveLUT, type CurveData } from "../curves/CurveLUT";
 import { clamp, createSlerpVec3 } from "../shared/Math";
