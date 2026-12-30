@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/ecctrl",
-  "version": "2.0.4-beta.28",
+  "version": "2.0.4-beta.29",
   "author": "Erdong Chen",
   "contributors": [
     "Nat Howard"
@@ -110,10 +110,10 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@pinkaphant/rapier3d-simd-compat": "0.21.2",
+    "@pinkaphant/rapier3d-simd-compat": "^0.21.3",
+    "@pinkaphant/react-three-rapier": "^2.2.4",
     "@react-three/drei": "11.0.0-alpha.8",
     "@react-three/fiber": "10.0.0-beta.1",
-    "@pinkaphant/react-three-rapier": "2.2.3",
     "@react-three/test-renderer": "10.0.0-beta.1",
     "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
@@ -128,10 +128,10 @@
     "vite": "^8.0.16"
   },
   "peerDependencies": {
-    "@pinkaphant/rapier3d-simd-compat": ">=0.21.2",
+    "@pinkaphant/rapier3d-simd-compat": ">=0.21.3",
+    "@pinkaphant/react-three-rapier": ">=2.2.4",
     "@react-three/drei": "^11.0.0-alpha.0 || ^11.0.0-beta.0 || >=11.0.0",
     "@react-three/fiber": "^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0",
-    "@pinkaphant/react-three-rapier": ">=2.2.3",
     "leva": ">=0.10.1",
     "react": ">=19.0.0",
     "react-dom": ">=19.0.0",
