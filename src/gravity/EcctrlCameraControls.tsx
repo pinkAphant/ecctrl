@@ -12,7 +12,7 @@ import {
   CameraControls,
   CameraControlsImpl as RawCameraControlsImpl,
   type CameraControlsProps,
-} from "@react-three/drei/external";
+} from "@pinkaphant/drei/core/CameraControls.js";
 import type { ForwardRefComponent } from "../shared/types";
 
 // Handle Node ESM CJS-interop where `camera-controls` default export may wrap as `{ default: class CameraControls }`.

@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/ecctrl",
-  "version": "2.0.4-beta.29",
+  "version": "2.0.4-beta.30",
   "author": "Erdong Chen",
   "contributors": [
     "Nat Howard"
@@ -112,7 +112,7 @@
   "devDependencies": {
     "@pinkaphant/rapier3d-simd-compat": "^0.21.3",
     "@pinkaphant/react-three-rapier": "^2.2.4",
-    "@react-three/drei": "11.0.0-alpha.8",
+    "@pinkaphant/drei": "^10.7.10",
     "@react-three/fiber": "10.0.0-beta.1",
     "@react-three/test-renderer": "10.0.0-beta.1",
     "@types/react": "^19.2.16",
@@ -130,7 +130,7 @@
   "peerDependencies": {
     "@pinkaphant/rapier3d-simd-compat": ">=0.21.3",
     "@pinkaphant/react-three-rapier": ">=2.2.4",
-    "@react-three/drei": "^11.0.0-alpha.0 || ^11.0.0-beta.0 || >=11.0.0",
+    "@pinkaphant/drei": ">=10.7.10",
     "@react-three/fiber": "^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0",
     "leva": ">=0.10.1",
     "react": ">=19.0.0",
@@ -138,7 +138,7 @@
     "three": ">=0.188.0"
   },
   "peerDependenciesMeta": {
-    "@react-three/drei": {
+    "@pinkaphant/drei": {
       "optional": true
     },
     "leva": {
