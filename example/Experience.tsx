@@ -1,4 +1,4 @@
-import { KeyboardControls, StatsGl } from "@react-three/drei/webgpu";
+import { KeyboardControls, StatsGl } from "@pinkaphant/drei";
 import { Physics } from "@pinkaphant/react-three-rapier";
 import Lights from "./Lights";
 import { useControls } from "leva";

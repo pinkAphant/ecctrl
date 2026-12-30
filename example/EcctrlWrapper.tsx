@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { useGLTF, useKeyboardControls } from "@react-three/drei/webgpu";
+import { useGLTF, useKeyboardControls } from "@pinkaphant/drei";
 import { Ecctrl, EcctrlAnimationStateController, type EcctrlHandle } from "../src";
 import { EcctrlCameraControls, type EcctrlCameraControlsHandle } from "../src/camera";
 import { useButtonStore, useJoystickStore } from "../src/input";

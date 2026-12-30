@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { useEffect, useMemo } from 'react'
-import { useGLTF } from '@react-three/drei/webgpu'
+import { useGLTF } from '@pinkaphant/drei'
 import { type GLTF } from 'three-stdlib'
 import { type ThreeElements } from '@react-three/fiber'
 import { createTslWorldGridMaterial } from './tslMaterials'

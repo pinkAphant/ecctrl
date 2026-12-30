@@ -4,7 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import Experience from "../example/Experience";
 import { Leva } from "leva";
 import { Suspense } from "react";
-import { Bvh } from "@react-three/drei/external";
+import { Bvh } from "@pinkaphant/drei";
 import { Joystick, VirtualButton } from "../src/input";
 import { useControlStore } from "./store/useControlStore";
 import { ControlHints } from "./ui/ControlHints";
