@@ -112,7 +112,7 @@
   "devDependencies": {
     "@pinkaphant/rapier3d-simd-compat": "^0.21.3",
     "@pinkaphant/react-three-rapier": "^2.2.4",
-    "@pinkaphant/drei": "^10.7.10",
+    "@pinkaphant/drei": "^10.7.11",
     "@react-three/fiber": "10.0.0-beta.1",
     "@react-three/test-renderer": "10.0.0-beta.1",
     "@types/react": "^19.2.16",
@@ -130,7 +130,7 @@
   "peerDependencies": {
     "@pinkaphant/rapier3d-simd-compat": ">=0.21.3",
     "@pinkaphant/react-three-rapier": ">=2.2.4",
-    "@pinkaphant/drei": ">=10.7.10",
+    "@pinkaphant/drei": ">=10.7.11",
     "@react-three/fiber": "^10.0.0-alpha.0 || ^10.0.0-beta.0 || >=10.0.0",
     "leva": ">=0.10.1",
     "react": ">=19.0.0",
